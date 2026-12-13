@@ -1,11 +1,11 @@
 // What a hero can do where they stand: build, upgrade, sell or repair. The host screen
 // and the phone controllers both show these buttons.
 import type { Command, Game, Hero } from "../sim/game";
-import { REPAIR_COST, SELL_REFUND, TOWER, type TowerKind } from "../sim/tuning";
+import { GUN, REPAIR_COST, SELL_REFUND, TOWER, type TowerKind } from "../sim/tuning";
 
-export const KINDS: TowerKind[] = ["blaster", "flamer", "frost"];
-export const LABEL: Record<TowerKind, string> = { blaster: "Blaster", flamer: "Flamer", frost: "Frost" };
-export const BLURB: Record<TowerKind, string> = { blaster: "long range", flamer: "burns crowds", frost: "slows" };
+export const KINDS: TowerKind[] = ["blaster", "flamer", "frost", "ballista"];
+export const LABEL: Record<TowerKind, string> = { blaster: "Blaster", flamer: "Flamer", frost: "Frost", ballista: "Ballista" };
+export const BLURB: Record<TowerKind, string> = { blaster: "long range", flamer: "burns crowds", frost: "slows", ballista: "pierces, cracks armour" };
 
 export interface Btn {
 	cls: string;
@@ -37,6 +37,12 @@ export function contextButtons(game: Game, h: Hero): Btn[] {
 	return out;
 }
 
+// the next gun upgrade, if there is one
+export function gunOffer(h: Hero) {
+	const next = GUN[h.gun + 1];
+	return next ? { name: next.name, cost: next.cost, ok: h.coins >= next.cost } : null;
+}
+
 // ---------- the phone link ----------
 // Phones talk to the host screen through a relay room on the server.
 // pad -> host: PadMsg; host -> pad: HostMsg.
@@ -62,6 +68,8 @@ export interface PadStatus {
 	timer: number;
 	ready: boolean;
 	g: number; // grenade cooldown 0..1 (0 = ready)
+	gun: string; // current gun
+	gunNext: { name: string; cost: number; ok: boolean } | null;
 	u: number; // strike charge 0..1
 	btns: { label: string; sub: string; cost?: number; ok: boolean; cmd: Command; cls: string }[];
 	routes: { name: string; blurb: string; votes: number }[];

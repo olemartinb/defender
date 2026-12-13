@@ -1,10 +1,10 @@
 // Every gameplay number lives here, so balancing never means hunting through code.
 
-export type TowerKind = "blaster" | "flamer" | "frost";
+export type TowerKind = "blaster" | "flamer" | "frost" | "ballista";
 export type EnemyKind = "skitter" | "brute" | "spitter" | "boomer" | "brood";
 // what kind of harm a hit does; the Swarm learns to resist whatever hurt it most
-export type DamageKind = "kinetic" | "fire" | "frost" | "blast";
-export const DAMAGE_KINDS: DamageKind[] = ["kinetic", "fire", "frost", "blast"];
+export type DamageKind = "kinetic" | "fire" | "frost" | "blast" | "pierce";
+export const DAMAGE_KINDS: DamageKind[] = ["kinetic", "fire", "frost", "blast", "pierce"];
 
 export const TICK_HZ = 30;
 export const DT = 1 / TICK_HZ;
@@ -51,7 +51,7 @@ export const HERO = {
 	respawn: 5,
 	fireRate: 9,
 	bulletSpeed: 70,
-	bulletDmg: 11,
+	bulletDmg: 14, // the base gun; see GUN for upgrades
 	range: 24,
 	spread: 0.035,
 	grenadeCd: 6,
@@ -66,6 +66,24 @@ export const HERO = {
 	padReach: 2.2,
 	repairReach: 1.5,
 };
+
+// the hero's gun, bought up a level at a time from anywhere
+export interface GunLevel {
+	name: string;
+	cost: number; // to reach this level
+	dmg: number;
+	rate: number; // shots a second
+	shots: number; // bullets per shot, fanned out
+	pierce: number; // extra enemies each bullet passes through
+}
+export const GUN: GunLevel[] = [
+	{ name: "Rifle", cost: 0, dmg: 14, rate: 9, shots: 1, pierce: 0 },
+	{ name: "Heavy Rifle", cost: 50, dmg: 19, rate: 10, shots: 1, pierce: 0 },
+	{ name: "Twin Rifle", cost: 90, dmg: 19, rate: 10, shots: 2, pierce: 0 },
+	{ name: "Piercer", cost: 140, dmg: 23, rate: 11, shots: 2, pierce: 1 },
+	{ name: "Storm Gun", cost: 200, dmg: 26, rate: 12, shots: 3, pierce: 2 },
+];
+export const GUN_FAN = 0.09; // radians between bullets of one shot
 
 export interface EnemyStats {
 	hp: number;
@@ -99,9 +117,12 @@ export const TOWER: Record<TowerKind, TowerStats> = {
 	blaster: { cost: [30, 40, 70], range: [16, 17, 18] },
 	flamer: { cost: [45, 55, 90], range: [8, 8.5, 9] },
 	frost: { cost: [35, 40, 70], range: [9, 10, 11] },
+	ballista: { cost: [40, 50, 85], range: [20, 22, 24] },
 };
 export const BLASTER = { rate: [2.5, 3.2, 4.2], dmg: [16, 24, 36] };
 export const FLAMER = { dps: [40, 60, 90], cone: 0.55 };
+// heavy bolts that go through every enemy in a line and crack armour (Brutes, the Broodmother)
+export const BALLISTA = { rate: [0.8, 1, 1.25], dmg: [45, 70, 105], width: 0.5, armour: 0.6 };
 export const FROST = { period: 1, dmg: [5, 8, 12], slow: [0.5, 0.45, 0.4], slowTime: 1.6, bossSlow: 0.8 };
 
 // combos

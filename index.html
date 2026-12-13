@@ -74,6 +74,8 @@ body.party #vote{top:auto;bottom:20px;left:auto;right:16px;transform:none}
 .skill span b{display:block;font-size:17px}
 .skill i{position:absolute;left:0;right:0;bottom:0;background:rgba(255,106,43,.35)}
 .skill.ready{border-color:var(--accent);box-shadow:0 0 14px #ff6a2b66}
+.skill.gun em{display:block;font-style:normal;color:var(--gold)}
+.skill.gun.ready{border-color:var(--gold);box-shadow:0 0 14px #ffcf3a66}
 #build{bottom:104px;left:50%;transform:translateX(-50%);display:none;gap:8px;pointer-events:auto}
 #build button{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:8px 12px;min-height:48px;text-align:left;font-size:15px}
 #build button b{display:block}
@@ -131,6 +133,7 @@ body.touch #toast{bottom:auto;top:40%}
   <div class="card" id="me"><small id="meText">Trooper</small><div class="bar"><i></i></div></div>
   <button class="skill" id="skillQ" aria-label="Grenade"><i></i><span><b>Q</b>Grenade</span></button>
   <button class="skill" id="skillE" aria-label="Orbital strike"><i></i><span><b>E</b>Strike</span></button>
+  <button class="skill gun" id="skillF" aria-label="Upgrade gun"><i></i><span><b>F</b>Gun <em id="skillFName">50</em></span></button>
 </div>
 <div class="stick" id="stickL"><i></i></div>
 <div class="stick" id="stickR"><i></i></div>
@@ -145,7 +148,7 @@ body.touch #toast{bottom:auto;top:40%}
       <div><b>Adapt</b>The Swarm hardens against whatever hurt it most. Vote for routes at junctions, and fire two strikes together.</div>
     </div>
     <button class="go" id="playBtn">Play solo</button><button class="go" id="partyBtn" style="margin-left:12px;background:#36c9ff;box-shadow:0 6px 0 #1b7fa6,0 0 30px #36c9ff66">Party · phones as controllers</button>
-    <div class="keys" id="keysHelp"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Z</kbd><kbd>C</kbd> vote route · <kbd>Enter</kbd> ready · <kbd>P</kbd> pause</div>
+    <div class="keys" id="keysHelp"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>F</kbd> upgrade gun · <kbd>1</kbd>–<kbd>4</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Z</kbd><kbd>C</kbd> vote route · <kbd>Enter</kbd> ready · <kbd>P</kbd> pause</div>
     <p class="small">Prototype · Party: open this on a TV or laptop, everyone joins with their phone</p>
   </div>
 </div>

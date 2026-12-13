@@ -89,7 +89,7 @@ const ENEMY_Y: Record<EnemyKind, number> = { skitter: 0.4, brute: 0.85, spitter:
 const ENEMY_BASE_R: Record<EnemyKind, number> = { skitter: 0.45, brute: 0.95, spitter: 0.55, boomer: 0.6, brood: 2 };
 const ENEMY_CAP: Record<EnemyKind, number> = { skitter: 600, brute: 80, spitter: 100, boomer: 100, brood: 6 };
 // how the Swarm looks once it has hardened against each kind of damage
-const ADAPT_TINT = { kinetic: [0.7, 0.78, 0.95], fire: [1.5, 0.75, 0.35], frost: [0.8, 1.15, 1.45], blast: [0.5, 0.45, 0.45] };
+const ADAPT_TINT = { kinetic: [0.7, 0.78, 0.95], fire: [1.5, 0.75, 0.35], frost: [0.8, 1.15, 1.45], blast: [0.5, 0.45, 0.45], pierce: [1.3, 1.2, 0.6] };
 
 interface Particle {
 	x: number; y: number; z: number;
@@ -143,6 +143,8 @@ export class Renderer {
 	private grenadeMesh: THREE.InstancedMesh;
 	private parts: Particle[] = [];
 	private tracers: { x1: number; y1: number; x2: number; y2: number; life: number }[] = [];
+	private bolts: { x1: number; y1: number; x2: number; y2: number; life: number }[] = [];
+	private boltMesh: THREE.InstancedMesh;
 	private fx: Fx[] = [];
 	private cars: { group: THREE.Group; mats: THREE.MeshStandardMaterial[]; hp: number; flash: number }[] = [];
 	private padRings: THREE.Mesh[] = [];
@@ -244,6 +246,11 @@ export class Renderer {
 		this.tracerMesh.count = 0;
 		this.tracerMesh.frustumCulled = false;
 		s.add(this.tracerMesh);
+
+		this.boltMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.22, 0.22), new THREE.MeshBasicMaterial({ color: 0xffe08a }), 64);
+		this.boltMesh.count = 0;
+		this.boltMesh.frustumCulled = false;
+		s.add(this.boltMesh);
 
 		this.partMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthWrite: false }), 3000);
 		this.partMesh.count = 0;
@@ -357,7 +364,7 @@ export class Renderer {
 
 	private towerModel(kind: TowerKind, lvl: number) {
 		const g = new THREE.Group();
-		const col = { blaster: 0x3f8fd6, flamer: 0xe0602a, frost: 0x59d6ee }[kind];
+		const col = { blaster: 0x3f8fd6, flamer: 0xe0602a, frost: 0x59d6ee, ballista: 0xc9963f }[kind];
 		const dark = new THREE.MeshStandardMaterial({ color: 0x3c4148, metalness: 0.5, roughness: 0.5 });
 		const main = new THREE.MeshStandardMaterial({ color: col, metalness: 0.3, roughness: 0.45 });
 		const base = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.0, 0.7, 8), dark);
@@ -385,6 +392,19 @@ export class Renderer {
 			const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.35, 1.0, 8).rotateZ(Math.PI / 2), dark);
 			nozzle.position.x = 0.7;
 			head.add(tank, nozzle);
+		} else if (kind === "ballista") {
+			const stock = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.3, 0.4), main);
+			const bow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 2.2), dark);
+			bow.position.x = 0.45;
+			const tipL = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.14, 0.14), dark);
+			tipL.position.set(0.25, 0, 1.05);
+			tipL.rotation.y = 0.5;
+			const tipR = tipL.clone();
+			tipR.position.z = -1.05;
+			tipR.rotation.y = -0.5;
+			const bolt = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xffe08a }));
+			bolt.position.set(0.3, 0.2, 0);
+			head.add(stock, bow, tipL, tipR, bolt);
 		} else {
 			const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.6, 0), new THREE.MeshStandardMaterial({ color: 0xbff8ff, emissive: 0x3cc8e8, emissiveIntensity: 0.9, roughness: 0.15 }));
 			crystal.scale.y = 1.5;
@@ -409,7 +429,8 @@ export class Renderer {
 		visor.position.set(0.26, 1.52, 0);
 		const pack = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.6, 0.55), dark);
 		pack.position.set(-0.45, 0.85, 0);
-		const gun = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.18, 0.18), dark);
+		const gun = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.18, 0.18), new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.6 }));
+		gun.name = "gun";
 		gun.position.set(0.55, 0.95, 0.3);
 		const legs = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.6), dark);
 		legs.position.y = 0.2;
@@ -554,6 +575,17 @@ export class Renderer {
 				case "pulse":
 					this.addFx("ring", ev.x, ev.y, ev.r, 0x8ff4ff, 0.5, DECK);
 					break;
+				case "bolt": {
+					this.bolts.push({ x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, life: 0.18 });
+					const n = 10;
+					for (let k = 1; k <= n; k++) this.emit(lerp(ev.x1, ev.x2, k / n), lerp(ev.y1, ev.y2, k / n), DECK + 0.6, 1, 0xffd27a, 2, 0.3, 0.16, 0.3, 2);
+					break;
+				}
+				case "gun": {
+					const h = game.heroes.find((h) => h.id === ev.id);
+					if (h) { this.addFx("ring", h.x, h.y, 2.5, 0xffcf3a, 0.5, game.onTrain(h.x, h.y) ? DECK : 0); this.emit(h.x, h.y, 1.2, 24, 0xffcf3a, 5, 0.6, 0.18, 1.2); }
+					break;
+				}
 				case "tracer":
 					this.tracers.push({ x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, life: 0.08 });
 					this.emit(ev.x2, ev.y2, 0.6, 2, 0x9fe0ff, 4, 0.15, 0.14);
@@ -653,6 +685,15 @@ export class Renderer {
 			g.position.set(x, (onBoard ? DECK : 0) + (moving ? Math.abs(Math.sin(now * 0.018)) * 0.12 : 0), -y);
 			const aimA = h.id === o.localId && o.aim && h.alive ? Math.atan2(o.aim.y - y, o.aim.x - x) : h.aim;
 			g.getObjectByName("rig")!.rotation.y = aimA;
+			const gun = g.getObjectByName("gun") as THREE.Mesh;
+			if (gun.userData.lvl !== h.gun) {
+				gun.userData.lvl = h.gun;
+				gun.scale.set(1 + h.gun * 0.18, 1 + h.gun * 0.25, 1 + h.gun * 0.4);
+				gun.position.x = 0.55 + h.gun * 0.08;
+				const m = gun.material as THREE.MeshStandardMaterial;
+				m.color.set([0x2b2f36, 0x4a5260, 0x8a6a2a, 0xb08a2a, 0xffcf3a][h.gun] ?? 0xffcf3a);
+				m.emissive.set(h.gun >= 4 ? 0x5a3a00 : 0x000000);
+			}
 			if (h.id === o.localId) me = { x, y };
 			if (h.alive) alive.push({ x, y });
 		}
@@ -879,6 +920,22 @@ export class Renderer {
 		}
 		this.tracerMesh.count = ti;
 		this.tracerMesh.instanceMatrix.needsUpdate = true;
+
+		// ballista bolts: a fast streak that runs out along the line
+		let bi = 0;
+		this.bolts = this.bolts.filter((b) => (b.life -= dt) > 0);
+		for (const b of this.bolts) {
+			const k = 1 - b.life / 0.18;
+			const dx = b.x2 - b.x1, dy = b.y2 - b.y1, len = Math.hypot(dx, dy);
+			const head = Math.min(1, k * 2), tail = Math.max(0, k * 2 - 0.6);
+			d.position.set(b.x1 + dx * (head + tail) / 2, DECK + 1.1, -(b.y1 + dy * (head + tail) / 2));
+			d.rotation.set(0, Math.atan2(dy, dx), 0);
+			d.scale.set(Math.max(0.5, len * (head - tail)), 1, 1);
+			d.updateMatrix();
+			this.boltMesh.setMatrixAt(bi++, d.matrix);
+		}
+		this.boltMesh.count = bi;
+		this.boltMesh.instanceMatrix.needsUpdate = true;
 	}
 
 	private stepFx(dt: number) {

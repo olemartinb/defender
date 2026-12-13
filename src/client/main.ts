@@ -3,10 +3,10 @@
 // Either way the whole match runs here at a fixed 30 steps a second.
 import qrcode from "qrcode-generator";
 import { Game, idleInput, type Command, type GameEvent, type Hero, type PlayerInput } from "../sim/game";
-import { DAMAGE_KINDS, DT, HERO, JOURNEY_M, WAVES } from "../sim/tuning";
+import { DAMAGE_KINDS, DT, GUN, HERO, JOURNEY_M, WAVES } from "../sim/tuning";
 import { trainSpan } from "../sim/train";
 import { Sfx } from "./audio";
-import { contextButtons, type PadStatus } from "./context";
+import { contextButtons, gunOffer, type PadStatus } from "./context";
 import { Input } from "./input";
 import { PartyHost } from "./party";
 import { HERO_COLORS, Renderer } from "./render";
@@ -14,7 +14,7 @@ import { HERO_COLORS, Renderer } from "./render";
 const $ = (id: string) => document.getElementById(id)!;
 const ME = "me";
 const MAX_PLAYERS = 6;
-const RESIST_NAME = { kinetic: "bullets", fire: "fire", frost: "frost", blast: "blasts" };
+const RESIST_NAME = { kinetic: "bullets", fire: "fire", frost: "frost", blast: "blasts", pierce: "bolts" };
 const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 
 const renderer = new Renderer($("view"));
@@ -70,6 +70,7 @@ input.onKey = (k) => {
 	if (!h) return;
 	const b = contextButtons(game, h).find((b) => b.key.toLowerCase() === k);
 	if (b) command(b.cmd);
+	else if (k === "f") command({ t: "gun" });
 	else if (k === "enter") command({ t: "ready" });
 	else if (k === "z" || k === "c") vote(k === "z" ? 0 : 1);
 };
@@ -105,6 +106,7 @@ $("vote").addEventListener("pointerdown", (e) => {
 const tap = (id: string, fn: () => void) => $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
 tap("skillQ", () => input.pressAbility());
 tap("skillE", () => input.pressUlt());
+tap("skillF", () => { if (running) command({ t: "gun" }); });
 tap("muteBtn", () => toggleMute());
 tap("pauseBtn", () => { if (running) setPaused(!paused); });
 
@@ -238,7 +240,7 @@ function sendStatus(now: number) {
 		const st: PadStatus = {
 			t: "s", slot: h.slot, name: h.name, lobby, coins: h.coins, hp: h.hp / HERO.hp, alive: h.alive,
 			back: Math.max(0, Math.ceil(h.respawnAt - game.t)), phase: game.phase, wave: game.wave, timer: Math.ceil(game.timer), ready: h.ready,
-			g: h.grenadeCd / HERO.grenadeCd, u: h.ult,
+			g: h.grenadeCd / HERO.grenadeCd, u: h.ult, gun: GUN[h.gun].name, gunNext: running ? gunOffer(h) : null,
 			btns: running ? contextButtons(game, h).map((b) => ({ label: b.label, sub: b.sub, cost: b.cost, ok: b.cost === undefined || h.coins >= b.cost, cmd: b.cmd, cls: b.cls })) : [],
 			routes: running && game.phase === "build" ? game.routeOptions.map((r, i) => ({ name: r.name, blurb: r.blurb, votes: game.heroes.filter((x) => x.vote === i).length })) : [],
 			vote: h.vote,
@@ -292,6 +294,11 @@ function onEvents(events: GameEvent[]) {
 				break;
 			case "coin": if (ev.hero === localId || party) sfx.coin(); break;
 			case "build": case "sell": case "repair": sfx.build(); break;
+			case "gun":
+				sfx.build();
+				if (ev.id === localId) banner(ev.name, GUN[ev.level + 1] ? `Next: ${GUN[ev.level + 1].name}` : "Fully upgraded", 1400);
+				else { toast(`${heroName(ev.id)} got the ${ev.name}`); party?.send(ev.id, { t: "buzz", ms: 80, text: ev.name }); }
+				break;
 			case "pulse": sfx.pulse(); break;
 			case "strike": sfx.strike(); break;
 			case "denied":
@@ -365,7 +372,7 @@ function endMatch(won: boolean) {
 
 // ---------- HUD ----------
 
-function set(id: string, prop: "text" | "width" | "height" | "class" | "display", value: string) {
+function set(id: string, prop: "text" | "width" | "height" | "class" | "display" | "title", value: string) {
 	const key = id + prop;
 	if (hudCache.get(key) === value) return;
 	hudCache.set(key, value);
@@ -374,6 +381,7 @@ function set(id: string, prop: "text" | "width" | "height" | "class" | "display"
 	else if (prop === "width") el.style.width = value;
 	else if (prop === "height") el.style.height = value;
 	else if (prop === "display") el.style.display = value;
+	else if (prop === "title") el.title = value;
 	else el.className = value;
 }
 const pct = (v: number) => `${Math.max(0, Math.min(100, v * 100)).toFixed(1)}%`;
@@ -421,6 +429,10 @@ function updateHud() {
 		set("skillQ", "class", h.grenadeCd <= 0 ? "skill ready" : "skill");
 		set("skillEFill", "height", pct(1 - h.ult));
 		set("skillE", "class", h.ult >= 1 ? "skill ready" : "skill");
+		const offer = gunOffer(h);
+		set("skillFName", "text", offer ? `${offer.cost}` : "MAX");
+		set("skillF", "class", offer?.ok ? "skill ready gun" : "skill gun");
+		set("skillF", "title", offer ? `Upgrade to ${offer.name} for ${offer.cost} coins` : `${GUN[h.gun].name} (max)`);
 		const tail = game.trainX + trainSpan(game.cars).back;
 		set("warn", "display", running && h.alive && h.x < tail - 10 ? "block" : "none");
 	} else set("warn", "display", "none");

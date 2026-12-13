@@ -51,6 +51,8 @@ button{cursor:pointer;touch-action:manipulation}
 .btn small{color:var(--dim);font-size:12px}
 .btn em{font-style:normal;color:var(--gold);font-weight:700}
 .btn:disabled{opacity:.4}
+#ctx>.btn{flex:1 1 40%}
+#gunBtn.ready{border-color:var(--gold);box-shadow:0 0 14px #ffcf3a66}
 .btn:active:not(:disabled){background:rgba(255,255,255,.16)}
 .btn.t-blaster b{color:#7cc8ff}.btn.t-flamer b{color:#ffa060}.btn.t-frost b{color:#a8f4ff}.btn.fix b{color:#8affc0}
 .skill{min-height:64px;font-size:17px}
@@ -87,6 +89,7 @@ button{cursor:pointer;touch-action:manipulation}
     <div class="row">
       <button class="btn skill" id="gren"><i></i><span><b>Grenade</b></span></button>
       <button class="btn skill" id="ult"><i></i><span><b>Strike</b></span></button>
+      <button class="btn skill" id="gunBtn"><span><b id="gunName">Gun</b><small id="gunCost"></small></span></button>
     </div>
     <div id="ctx" class="row" style="flex-wrap:wrap"></div>
     <div id="routes" style="display:grid;gap:8px"></div>

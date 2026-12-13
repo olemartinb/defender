@@ -43,7 +43,7 @@ Deploying needs `CLOUDFLARE_API_TOKEN` (Workers Scripts and Routes edit, DNS edi
 
 ## Controls
 
-WASD move · mouse aim · click shoot · Q grenade · E orbital strike · 1/2/3 build · U upgrade · X sell ·
+WASD move · mouse aim · click shoot · Q grenade · E orbital strike · F upgrade gun · 1–4 build · U upgrade · X sell ·
 R repair · Z/C vote for a route · Enter ready · P pause · M mute · G graphics quality.
 Phones (solo): left thumb moves, right thumb aims and fires, or let it auto-aim.
 Party: the phone shows two thumb zones and the buttons you can use where you stand.

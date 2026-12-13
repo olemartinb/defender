@@ -162,6 +162,7 @@ setInterval(() => pushSticks(true), 500);
 const press = (id: string, fn: () => void) => $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); fn(); navigator.vibrate?.(15); });
 press("gren", () => send({ t: "g" }));
 press("ult", () => send({ t: "u" }));
+press("gunBtn", () => send({ t: "c", c: { t: "gun" } }));
 for (const id of ["ctx", "routes"]) {
 	$(id).addEventListener("pointerdown", (e) => {
 		const b = (e.target as HTMLElement).closest("button");
@@ -190,6 +191,10 @@ function show(s: PadStatus) {
 	(g.firstElementChild as HTMLElement).style.height = `${s.g * 100}%`;
 	u.className = `btn skill${s.u >= 1 ? " ready" : ""}`;
 	(u.firstElementChild as HTMLElement).style.height = `${(1 - s.u) * 100}%`;
+	const gb = $("gunBtn");
+	gb.className = `btn skill${s.gunNext?.ok ? " ready" : ""}`;
+	$("gunName").textContent = s.gunNext ? "Upgrade gun" : s.gun;
+	$("gunCost").textContent = s.gunNext ? ` ${s.gunNext.name} · ${s.gunNext.cost}` : " max";
 	if (!s.alive) cover("You're down", `Back on the train in ${s.back} s`);
 	else if (s.end) cover(s.end === "won" ? "You reached Haven!" : "The train is lost", "Look at the big screen");
 

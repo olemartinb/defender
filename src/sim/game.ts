@@ -7,9 +7,9 @@
 import { Rng } from "./rng";
 import { HALF_W, buildCars, buildPads, carDist, carPoint, trainSpan, type Car, type Pad } from "./train";
 import {
-	ADAPT, BLASTER, BOOMER, BOSS_WAVES, BREAK, BROOD, COIN_GRAB, COIN_LIFE, COIN_PULL, COIN_PULL_SPEED, COMBO,
+	ADAPT, BALLISTA, BLASTER, BOOMER, BOSS_WAVES, BREAK, BROOD, COIN_GRAB, COIN_LIFE, COIN_PULL, COIN_PULL_SPEED, COMBO,
 	DAMAGE_KINDS, DT, ENEMY, FIRST_BREAK, FLAMER, FROST, HERO, MAX_ENEMIES, REPAIR_COST, REPAIR_FRACTION, ROUTES,
-	SELL_REFUND, SPITTER, START_COINS, TOWER, TRAIN, WAVES, WAVE_BONUS, waveSpec,
+	GUN, GUN_FAN, SELL_REFUND, SPITTER, START_COINS, TOWER, TRAIN, WAVES, WAVE_BONUS, waveSpec,
 	type DamageKind, type EnemyKind, type Route, type TowerKind,
 } from "./tuning";
 
@@ -18,6 +18,7 @@ export type Command =
 	| { t: "upgrade"; pad: number }
 	| { t: "sell"; pad: number }
 	| { t: "repair" }
+	| { t: "gun" }
 	| { t: "ready" }
 	| { t: "route"; pick: number };
 
@@ -64,6 +65,7 @@ export interface Hero {
 	streak: number;
 	lastKill: number;
 	onBoard: boolean;
+	gun: number; // level in GUN
 	stats: HeroStats;
 }
 
@@ -120,6 +122,8 @@ export interface Shot {
 	life: number;
 	dmg: number;
 	owner: string;
+	pierce?: number; // enemies it can still pass through
+	hits?: number[]; // enemies it already hit
 }
 
 export interface Grenade {
@@ -144,6 +148,8 @@ export interface Strike {
 export type GameEvent =
 	| { t: "shot"; x: number; y: number; a: number }
 	| { t: "tracer"; x1: number; y1: number; x2: number; y2: number }
+	| { t: "bolt"; x1: number; y1: number; x2: number; y2: number }
+	| { t: "gun"; id: string; level: number; name: string }
 	| { t: "pulse"; x: number; y: number; r: number }
 	| { t: "hit"; x: number; y: number }
 	| { t: "death"; x: number; y: number; kind: EnemyKind }
@@ -202,14 +208,14 @@ export class Game {
 	events: GameEvent[] = [];
 	route: Route = ROUTES[0];
 	routeOptions: Route[] = [];
-	resist: Record<DamageKind, number> = { kinetic: 0, fire: 0, frost: 0, blast: 0 };
+	resist: Record<DamageKind, number> = { kinetic: 0, fire: 0, frost: 0, blast: 0, pierce: 0 };
 
 	private rng: Rng;
 	private nextId = 1;
 	private queue: Spawn[] = [];
 	private waveHpMult = 1;
 	private stragglerT = 0;
-	private waveDamage: Record<DamageKind, number> = { kinetic: 0, fire: 0, frost: 0, blast: 0 };
+	private waveDamage: Record<DamageKind, number> = { kinetic: 0, fire: 0, frost: 0, blast: 0, pierce: 0 };
 	private recentStrikes: { x: number; y: number; t: number; owner: string }[] = [];
 	private hashHead = new Int32Array(HN * HN);
 	private hashNext = new Int32Array(1024);
@@ -250,7 +256,7 @@ export class Game {
 		const catchUp = this.wave > 0 ? 20 * this.wave : 0;
 		const h: Hero = {
 			id, slot, name, x, y, px: x, py: y, aim: 0, hp: HERO.hp, alive: true, respawnAt: 0, lastHurt: -99,
-			fireCd: 0, grenadeCd: 0, ult: 0, coins: START_COINS + catchUp, ready: false, vote: -1, streak: 0, lastKill: -99, onBoard: true,
+			fireCd: 0, grenadeCd: 0, ult: 0, coins: START_COINS + catchUp, ready: false, vote: -1, streak: 0, lastKill: -99, onBoard: true, gun: 0,
 			stats: { kills: 0, coins: 0, damage: 0, built: 0, bestStreak: 0 },
 		};
 		this.heroes.push(h);
@@ -441,14 +447,18 @@ export class Game {
 		h.aim = Math.atan2(inp.ay - h.y, inp.ax - h.x);
 
 		if (inp.fire) {
+			const gun = GUN[h.gun];
 			h.fireCd -= DT;
 			while (h.fireCd <= 0) {
-				const a = h.aim + this.rng.range(-HERO.spread, HERO.spread);
-				const vx = Math.cos(a) * HERO.bulletSpeed, vy = Math.sin(a) * HERO.bulletSpeed;
-				const x = h.x + Math.cos(a) * 0.8, y = h.y + Math.sin(a) * 0.8;
-				this.bullets.push({ id: this.nextId++, x, y, px: x, py: y, vx, vy, life: HERO.range / HERO.bulletSpeed, dmg: HERO.bulletDmg, owner: h.id });
-				this.events.push({ t: "shot", x, y, a });
-				h.fireCd += 1 / HERO.fireRate;
+				const base = h.aim + this.rng.range(-HERO.spread, HERO.spread);
+				for (let k = 0; k < gun.shots; k++) {
+					const a = base + (k - (gun.shots - 1) / 2) * GUN_FAN;
+					const vx = Math.cos(a) * HERO.bulletSpeed, vy = Math.sin(a) * HERO.bulletSpeed;
+					const x = h.x + Math.cos(a) * 0.8, y = h.y + Math.sin(a) * 0.8;
+					this.bullets.push({ id: this.nextId++, x, y, px: x, py: y, vx, vy, life: HERO.range / HERO.bulletSpeed, dmg: gun.dmg, owner: h.id, pierce: gun.pierce, hits: gun.pierce ? [] : undefined });
+				}
+				this.events.push({ t: "shot", x: h.x + Math.cos(base) * 0.8, y: h.y + Math.sin(base) * 0.8, a: base });
+				h.fireCd += 1 / gun.rate;
 			}
 		} else {
 			h.fireCd = Math.max(0, h.fireCd - DT);
@@ -513,6 +523,15 @@ export class Game {
 		}
 		if (c.t === "route") {
 			if (this.phase === "build" && this.routeOptions[c.pick]) h.vote = c.pick;
+			return;
+		}
+		if (c.t === "gun") {
+			const next = GUN[h.gun + 1];
+			if (!next) return;
+			if (h.coins < next.cost) return deny("Not enough coins");
+			h.coins -= next.cost;
+			h.gun++;
+			this.events.push({ t: "gun", id: h.id, level: h.gun, name: next.name });
 			return;
 		}
 		if (c.t === "repair") {
@@ -801,17 +820,23 @@ export class Game {
 			b.y += b.vy * DT;
 			b.life -= DT;
 			const mx = (x0 + b.x) / 2, my = (y0 + b.y) / 2, half = Math.hypot(b.x - x0, b.y - y0) / 2;
-			let hit: Enemy | null = null, hitT = 2;
+			// every enemy the bullet crosses this step, nearest first
+			const crossed: { e: Enemy; t: number }[] = [];
 			this.near(mx, my, half + 0.2, (e) => {
+				if (b.hits?.includes(e.id)) return;
 				const t = segmentHit(x0, y0, b.x, b.y, e.x, e.y, e.r + 0.15);
-				if (t >= 0 && t < hitT) { hitT = t; hit = e; }
+				if (t >= 0) crossed.push({ e, t });
 			});
-			if (hit) {
-				this.damageEnemy(hit as Enemy, b.dmg, this.heroById(b.owner), "kinetic");
-				this.events.push({ t: "hit", x: x0 + (b.x - x0) * hitT, y: y0 + (b.y - y0) * hitT });
-				continue;
+			crossed.sort((p, q) => p.t - q.t || p.e.id - q.e.id);
+			let spent = false;
+			for (const { e, t } of crossed) {
+				this.damageEnemy(e, b.dmg, this.heroById(b.owner), "kinetic");
+				this.events.push({ t: "hit", x: x0 + (b.x - x0) * t, y: y0 + (b.y - y0) * t });
+				if (!b.pierce) { spent = true; break; }
+				b.pierce--;
+				b.hits!.push(e.id);
 			}
-			if (b.life > 0) keep.push(b);
+			if (!spent && b.life > 0) keep.push(b);
 		}
 		this.bullets = keep;
 	}
@@ -925,6 +950,18 @@ export class Game {
 					if (this.t < e.slowUntil) this.steam(e);
 					this.damageEnemy(e, dps * DT * mult(e), null, "fire");
 				});
+			} else if (tw.kind === "ballista") {
+				if (tw.cd <= 0) {
+					tw.cd = 1 / (BALLISTA.rate[tw.lvl] * boost);
+					// the bolt flies the full range and goes through everything on its line
+					const ux = Math.cos(tw.aim), uy = Math.sin(tw.aim);
+					const x2 = p.x + ux * range, y2 = p.y + uy * range;
+					this.near((p.x + x2) / 2, (p.y + y2) / 2, range / 2 + 1, (e) => {
+						if (segmentHit(p.x, p.y, x2, y2, e.x, e.y, e.r + BALLISTA.width) < 0) return;
+						this.damageEnemy(e, BALLISTA.dmg[tw.lvl] * Math.max(mult(e), BALLISTA.armour), null, "pierce");
+					});
+					this.events.push({ t: "bolt", x1: p.x, y1: p.y, x2, y2 });
+				}
 			} else if (tw.cd <= 0) {
 				tw.cd = FROST.period / boost;
 				this.events.push({ t: "pulse", x: p.x, y: p.y, r: range });

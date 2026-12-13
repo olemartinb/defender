@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Game, idleInput, type PlayerInput } from "../src/sim/game";
-import { ADAPT, COMBO, ENEMY, START_COINS, TOWER, TRAIN, WAVES } from "../src/sim/tuning";
+import { ADAPT, BALLISTA, COMBO, ENEMY, GUN, START_COINS, TOWER, TRAIN, WAVES } from "../src/sim/tuning";
 
 const inputs = (id: string, inp: Partial<PlayerInput> = {}) => new Map([[id, { ...idleInput(), ...inp }]]);
 
@@ -197,5 +197,57 @@ describe("combos", () => {
 		for (let i = 0; i < 20 && !streak; i++) { g.step(inputs("p1", { ax: e.x, ay: e.y, fire: true })); streak = g.events.some((ev) => ev.t === "streak"); }
 		expect(streak).toBe(true);
 		expect(h.coins - before).toBeGreaterThanOrEqual(COMBO.streaks[0].coins);
+	});
+});
+
+describe("weapons", () => {
+	it("the gun upgrades one level at a time for coins", () => {
+		const g = new Game(8);
+		const h = g.addPlayer("p1", "One");
+		h.coins = GUN[1].cost - 1;
+		g.step(inputs("p1", { cmds: [{ t: "gun" }] }));
+		expect(h.gun).toBe(0);
+		h.coins = GUN[1].cost + GUN[2].cost;
+		g.step(inputs("p1", { cmds: [{ t: "gun" }] }));
+		g.step(inputs("p1", { cmds: [{ t: "gun" }] }));
+		expect(h.gun).toBe(2);
+		expect(h.coins).toBe(0);
+		// a twin rifle fires two bullets per shot
+		g.step(inputs("p1", { fire: true, ax: h.x, ay: h.y + 10 }));
+		expect(g.bullets.length).toBe(2);
+	});
+
+	it("piercing bullets go through enemies in a row", () => {
+		const g = new Game(9);
+		const h = g.addPlayer("p1", "One");
+		h.gun = GUN.findIndex((x) => x.pierce >= 2);
+		g.step(inputs("p1", { cmds: [{ t: "ready" }] }));
+		g.step(inputs("p1"));
+		while (g.enemies.length < 3) g.step(inputs("p1"));
+		h.y = 10;
+		const row = g.enemies.slice(0, 3);
+		row.forEach((e, i) => { e.x = h.x + 4 + i * 2; e.y = h.y; e.hp = 1e6; e.maxHp = 1e6; });
+		for (let i = 0; i < 6; i++) {
+			row.forEach((e, k) => { e.x = h.x + 4 + k * 2; e.y = h.y; });
+			g.step(inputs("p1", { fire: true, ax: h.x + 20, ay: h.y }));
+		}
+		for (const e of row) expect(e.hp).toBeLessThan(1e6);
+	});
+
+	it("a ballista bolt hits every enemy on its line and cracks armour", () => {
+		const g = new Game(10);
+		g.addPlayer("p1", "One");
+		g.step(inputs("p1", { cmds: [{ t: "ready" }] }));
+		g.step(inputs("p1"));
+		while (g.enemies.length < 3) g.step(inputs("p1"));
+		g.towers[0] = { pad: 0, kind: "ballista", lvl: 0, cd: 0, aim: 0, firing: false, manned: false, spent: 0, owner: "p1" };
+		const p = g.padPos(0);
+		const row = g.enemies.slice(0, 3);
+		row.forEach((e, i) => { e.x = p.x; e.y = 6 + i * 3; e.hp = 1e6; e.maxHp = 1e6; });
+		row[2].kind = "brute";
+		g.step(inputs("p1"));
+		expect(g.events.some((ev) => ev.t === "bolt")).toBe(true);
+		for (const e of row) expect(e.hp).toBeLessThan(1e6);
+		expect(1e6 - row[2].hp).toBeCloseTo(BALLISTA.dmg[0] * BALLISTA.armour, 0);
 	});
 });
