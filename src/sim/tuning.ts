@@ -44,7 +44,7 @@ export const SELL_REFUND = 0.5;
 
 export const HERO = {
 	hp: 120,
-	speed: 8.5,
+	speed: 11.5,
 	r: 0.6,
 	regenDelay: 4,
 	regen: 12,
