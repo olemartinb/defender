@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Defender</title>
-<meta name="claude:search" content="A co-op style tower defense and horde defense game prototype played in the browser. You steer a hero inside a desert outpost, shoot swarms of bug-like creatures, grab the coins they drop and build towers on glowing pads to protect the Core. Angled 3D top-down view with walls, gates, waves and a boss.">
+<meta name="claude:search" content="A co-op horde defense game played in the browser. An armoured train rolls across a desert while swarms of bug-like creatures attack it. Players ride the train, jump off to shoot the swarm and grab coins, build towers on the wagons, vote for routes at junctions, and must adapt because the swarm hardens against the damage used most. Party mode turns phones into controllers for a shared TV or laptop screen.">
 <meta name="theme-color" content="#1c120d">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +23,39 @@ button{font:inherit;color:inherit;cursor:pointer}
 #wave small{display:block;color:var(--dim);font-size:14px}
 .bar{height:8px;background:rgba(255,255,255,.12);border-radius:4px;overflow:hidden;margin-top:6px;width:min(220px,38vw)}
 .bar i{display:block;height:100%;width:100%;background:var(--team);transition:width .15s}
-#coreBar i{background:linear-gradient(90deg,#36c9ff,#7fffe1)}
+#trainBar{display:flex;gap:3px;margin-top:7px;align-items:flex-end}
+#trainBar .car{width:26px;height:12px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden;display:flex;align-items:flex-end}
+#trainBar .car.loco{width:34px;height:16px;border-radius:3px 7px 3px 3px}
+#trainBar i{display:block;width:100%;background:linear-gradient(0deg,#36c9ff,#7fffe1)}
+#trainBar i.low{background:#ffb13a}#trainBar i.dead{background:#ff4b4b;height:100%!important;opacity:.35}
+#dist{display:block;color:var(--dim);font-size:12px;margin-top:4px}
+#adapt{display:none;color:#ffb0a0;font-size:12px;margin-top:2px;max-width:min(260px,44vw)}
+#warn{top:46%;left:50%;transform:translateX(-50%);background:#ff4b4b;color:#fff;border-radius:12px;padding:8px 14px;font-weight:700;display:none;animation:blink .6s infinite alternate}
+@keyframes blink{to{opacity:.55}}
+#team{top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:none;gap:6px}
+#team div{background:var(--panel);border:1px solid var(--edge);border-top:3px solid var(--c);border-radius:10px;padding:4px 10px 6px;min-width:84px;position:relative}
+#team div.down{opacity:.45}
+#team b{display:block;font-size:14px;color:var(--c)}
+#team em{font-style:normal;color:var(--gold);font-size:13px}
+#team i{position:absolute;left:0;bottom:0;height:3px;background:#5cff8f}
+#vote{top:96px;left:50%;transform:translateX(-50%);display:none;flex-direction:column;gap:6px;pointer-events:auto;width:min(340px,92vw);background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:10px}
+#vote p{margin:0;text-align:center;color:var(--dim);font-size:14px}
+#vote button{background:rgba(255,255,255,.05);border:1px solid var(--edge);border-left:6px solid var(--tint,#e2a86c);border-radius:10px;padding:6px 10px;text-align:left;display:grid;grid-template-columns:1fr auto;align-items:center}
+#vote button b{font-size:16px}#vote button span{grid-column:1;color:var(--dim);font-size:13px}
+#vote button.picked{border-color:var(--team);box-shadow:0 0 0 2px var(--team) inset}
+#vote .dots{grid-column:2;grid-row:1/3;display:flex;gap:3px}#vote .dots i{width:10px;height:10px;border-radius:50%}
+#vote button.ready{background:var(--accent);color:#1c120d;border:0;font-weight:700;text-align:center;display:block}
+body.party #vote{top:auto;bottom:20px;left:auto;right:16px;transform:none}
+.lobby{display:grid;grid-template-columns:auto minmax(0,1fr);gap:28px;align-items:center;text-align:left;max-width:820px}
+#qr{width:min(300px,38vw);aspect-ratio:1;background:#fff;border-radius:16px;padding:8px}
+#qr svg{width:100%;height:100%;display:block}
+#roomCode{font-size:clamp(44px,8vw,80px);font-weight:700;letter-spacing:.18em;color:#ffe3bd;line-height:1}
+#joinUrl{color:var(--team);font-weight:700}
+#players{list-style:none;padding:0;margin:14px 0;display:flex;flex-wrap:wrap;gap:8px}
+#players li{border:2px solid var(--c);color:var(--c);border-radius:999px;padding:4px 14px;font-weight:700}
+.ghost{background:none;border:1px solid var(--edge);border-radius:12px;padding:10px 18px;margin-left:10px;color:var(--dim)}
+.go:disabled{opacity:.4}
+@media (max-width:640px){.lobby{grid-template-columns:1fr;text-align:center}#qr{margin:auto}#players{justify-content:center}}
 #right{display:flex;gap:8px;align-items:center;pointer-events:auto}
 #coins{font-size:24px;font-weight:700;color:var(--gold);display:flex;align-items:center;gap:8px}
 #coins::before{content:"";width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff2a8,#ffcf3a 45%,#c08a00);box-shadow:0 0 10px #ffcf3a88}
@@ -85,10 +117,13 @@ body.touch #toast{bottom:auto;top:40%}
 <div id="view"></div>
 
 <div id="top" class="hud">
-  <div class="card" id="wave"><b id="waveText">Get ready</b><small id="waveSub">Build towers on the glowing pads</small><div class="bar" id="coreBar" title="Core"><i></i></div></div>
+  <div class="card" id="wave"><b id="waveText">All aboard</b><small id="waveSub">Build towers on the wagons</small><div id="trainBar" title="Engine and wagons"></div><small id="dist"></small><small id="adapt"></small></div>
   <div id="right"><div class="card" id="coins">0</div><button class="icon" id="muteBtn" aria-label="Sound on or off">♪</button><button class="icon" id="pauseBtn" aria-label="Pause">❚❚</button></div>
 </div>
 <div id="boss" class="hud card"><b>Broodmother</b><div class="bar"><i></i></div></div>
+<div id="team" class="hud"></div>
+<div id="vote" class="hud"></div>
+<div id="warn" class="hud">The train is leaving! Run right!</div>
 <div id="banner" class="hud"></div>
 <div id="toast" class="hud"></div>
 <div id="build" class="hud"></div>
@@ -103,15 +138,29 @@ body.touch #toast{bottom:auto;top:40%}
 <div class="overlay" id="start">
   <div class="box">
     <h1>DEFENDER</h1>
-    <p>The Swarm is coming over the dunes. Hold the outpost and keep the Core alive for 10 waves.</p>
+    <p>Your armoured train is crossing the desert to Haven, and the Swarm wants it. Keep the engine alive through 10 waves.</p>
     <div class="rules">
-      <div><b>Fight</b>Shoot the swarm yourself. Armoured Brutes and the Broodmother shrug off towers.</div>
-      <div><b>Grab coins</b>Every kill drops coins where it fell, often outside the walls. They fade fast.</div>
-      <div><b>Build</b>Stand on a glowing pad to build, upgrade or sell towers. Repair gates by walking up to them.</div>
+      <div><b>Jump off and fight</b>Kills drop coins in the sand. Grab them, then run to catch the train before it leaves you behind.</div>
+      <div><b>Build on the wagons</b>Stand on a pad to build. Stand next to a tower to man it: it fires faster. Mix frost with fire for steam.</div>
+      <div><b>Adapt</b>The Swarm hardens against whatever hurt it most. Vote for routes at junctions, and fire two strikes together.</div>
     </div>
-    <button class="go" id="playBtn">Play</button>
-    <div class="keys" id="keysHelp"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Enter</kbd> start wave · <kbd>P</kbd> pause</div>
-    <p class="small">Prototype · solo for now, co-op comes next</p>
+    <button class="go" id="playBtn">Play solo</button><button class="go" id="partyBtn" style="margin-left:12px;background:#36c9ff;box-shadow:0 6px 0 #1b7fa6,0 0 30px #36c9ff66">Party · phones as controllers</button>
+    <div class="keys" id="keysHelp"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Z</kbd><kbd>C</kbd> vote route · <kbd>Enter</kbd> ready · <kbd>P</kbd> pause</div>
+    <p class="small">Prototype · Party: open this on a TV or laptop, everyone joins with their phone</p>
+  </div>
+</div>
+
+<div class="overlay" id="lobby" hidden>
+  <div class="box lobby">
+    <div id="qr"></div>
+    <div>
+      <p style="margin:0">Scan with your phone, or go to <span id="joinUrl"></span> and type</p>
+      <div id="roomCode">····</div>
+      <ul id="players"></ul>
+      <p id="lobbyWait">Waiting for phones…</p>
+      <button class="go" id="lobbyStart" disabled>Start</button><button class="ghost" id="lobbyBack">Back</button>
+      <p class="small">Up to 6 players. Late joiners hop on mid-game. The host can also play with keyboard and mouse.</p>
+    </div>
   </div>
 </div>
 
@@ -121,7 +170,7 @@ body.touch #toast{bottom:auto;top:40%}
 
 <div class="overlay" id="end" hidden>
   <div class="box">
-    <h2 id="endTitle">The Core fell</h2>
+    <h2 id="endTitle">The train is lost</h2>
     <p id="endSub"></p>
     <div class="stats" id="endStats"></div>
     <button class="go" id="againBtn">Play again</button>

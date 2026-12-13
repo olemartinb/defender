@@ -12,6 +12,7 @@
     "deploy": "npm run build && node scripts/embed.mjs && wrangler deploy"
   },
   "dependencies": {
+    "qrcode-generator": "^1.4.4",
     "three": "^0.170.0"
   },
   "devDependencies": {

@@ -1,61 +1,50 @@
-// Solo prototype: runs the match in the page at a fixed 30 steps a second and draws
-// between steps. Multiplayer will feed the same Game from a server instead.
-import { Game, type Command, type GameEvent } from "../sim/game";
-import { PADS } from "../sim/map";
-import { DT, HERO, REPAIR_COST, TOWER, WAVES, type TowerKind } from "../sim/tuning";
+// The host screen. Solo: you play with keyboard, mouse, gamepad or touch. Party: this
+// screen (a TV or laptop) shows the match and phones join as controllers.
+// Either way the whole match runs here at a fixed 30 steps a second.
+import qrcode from "qrcode-generator";
+import { Game, idleInput, type Command, type GameEvent, type Hero, type PlayerInput } from "../sim/game";
+import { DAMAGE_KINDS, DT, HERO, JOURNEY_M, WAVES } from "../sim/tuning";
+import { trainSpan } from "../sim/train";
 import { Sfx } from "./audio";
+import { contextButtons, type PadStatus } from "./context";
 import { Input } from "./input";
-import { Renderer } from "./render";
+import { PartyHost } from "./party";
+import { HERO_COLORS, Renderer } from "./render";
 
 const $ = (id: string) => document.getElementById(id)!;
 const ME = "me";
-const KINDS: TowerKind[] = ["blaster", "flamer", "frost"];
-const LABEL: Record<TowerKind, string> = { blaster: "Blaster", flamer: "Flamer", frost: "Frost" };
-const BLURB: Record<TowerKind, string> = { blaster: "long range", flamer: "burns crowds", frost: "slows" };
+const MAX_PLAYERS = 6;
+const RESIST_NAME = { kinetic: "bullets", fire: "fire", frost: "frost", blast: "blasts" };
+const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 
 const renderer = new Renderer($("view"));
 const input = new Input($("view"), $("stickL"), $("stickR"));
 const sfx = new Sfx();
+const hudCache = new Map<string, string>();
 let game = new Game(1);
 let running = false;
 let paused = false;
+let lobby = false;
 let acc = 0;
 let startedAt = 0;
 let lastHp = HERO.hp;
-const hudCache = new Map<string, string>();
+let party: PartyHost | null = null;
+let localId: string | null = ME;
 
 function newGame() {
 	game = new Game((Math.random() * 2 ** 31) | 0);
-	game.addPlayer(ME, "You");
+	if (localId) game.addPlayer(localId, party ? "Host" : "You");
+	if (party) for (const p of party.pads.values()) if (p.connected) game.addPlayer(p.id, p.name);
 	acc = 0;
 	startedAt = performance.now();
 	hudCache.clear();
 	lastHp = HERO.hp;
-}
-newGame();
-renderer.resize();
-addEventListener("resize", () => renderer.resize());
-
-const me = () => game.heroes.find((h) => h.id === ME)!;
-
-function nearPad(): number {
-	const h = me();
-	let best = HERO.padReach, idx = -1;
-	PADS.forEach((p, i) => {
-		const d = Math.hypot(p.x - h.x, p.y - h.y);
-		if (d < best) { best = d; idx = i; }
-	});
-	return h.alive ? idx : -1;
+	buildTrainBar();
 }
 
-function nearDamaged() {
-	const h = me();
-	const s = h.alive ? game.nearestStruct(h.x, h.y) : null;
-	return s && s.hp < s.maxHp ? s : null;
-}
+const me = (): Hero | undefined => (localId ? game.heroes.find((h) => h.id === localId) : undefined);
 
-function autoTarget() {
-	const h = me();
+function autoTarget(h: { x: number; y: number }) {
 	let best = HERO.range - 3, t: { x: number; y: number } | null = null;
 	for (const e of game.enemies) {
 		const d = Math.hypot(e.x - h.x, e.y - h.y) - e.r;
@@ -74,16 +63,28 @@ function command(c: Command) {
 input.onKey = (k) => {
 	if (k === "p" || k === "escape") { if (running) setPaused(!paused); return; }
 	if (k === "m") { toggleMute(); return; }
+	if (k === "g") { renderer.setQuality(!renderer.high); toast(renderer.high ? "High graphics" : "Low graphics"); return; }
 	if (!running || paused) return;
-	const pad = nearPad();
-	const tw = pad >= 0 ? game.towers[pad] : null;
-	if (k === "1" || k === "2" || k === "3") { if (pad >= 0 && !tw) command({ t: "build", pad, kind: KINDS[+k - 1] }); }
-	else if (k === "u") { if (tw) command({ t: "upgrade", pad }); }
-	else if (k === "x") { if (tw) command({ t: "sell", pad }); }
-	else if (k === "r") command({ t: "repair" });
+	joinLocal();
+	const h = me();
+	if (!h) return;
+	const b = contextButtons(game, h).find((b) => b.key.toLowerCase() === k);
+	if (b) command(b.cmd);
 	else if (k === "enter") command({ t: "ready" });
-	else if (k === "g") { renderer.setQuality(!renderer.high); toast(renderer.high ? "High graphics" : "Low graphics"); }
+	else if (k === "z" || k === "c") vote(k === "z" ? 0 : 1);
 };
+
+// in party mode the host can still grab the keyboard and play
+function joinLocal() {
+	if (localId || !party || !running) return;
+	localId = ME;
+	game.addPlayer(ME, "Host");
+	lastHp = HERO.hp;
+}
+
+function vote(pick: number) {
+	if (game.phase === "build" && game.routeOptions[pick]) command({ t: "route", pick });
+}
 
 $("build").addEventListener("pointerdown", (e) => {
 	const b = (e.target as HTMLElement).closest("button");
@@ -91,6 +92,15 @@ $("build").addEventListener("pointerdown", (e) => {
 	e.preventDefault();
 	e.stopPropagation();
 	command(JSON.parse(b.dataset.cmd!) as Command);
+});
+$("vote").addEventListener("pointerdown", (e) => {
+	const b = (e.target as HTMLElement).closest("button");
+	if (!b) return;
+	e.preventDefault();
+	e.stopPropagation();
+	joinLocal();
+	if (b.dataset.pick === "ready") command({ t: "ready" });
+	else vote(Number(b.dataset.pick));
 });
 const tap = (id: string, fn: () => void) => $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
 tap("skillQ", () => input.pressAbility());
@@ -113,16 +123,134 @@ addEventListener("visibilitychange", () => { if (document.hidden && running && !
 
 function play() {
 	sfx.start();
+	lobby = false;
 	newGame();
 	running = true;
 	setPaused(false);
-	$("start").hidden = true;
-	$("end").hidden = true;
-	banner("Build your defences", `Wave 1 in ${Math.ceil(game.timer)} s · stand on a glowing pad`, 3200);
+	for (const id of ["start", "end", "lobby"]) $(id).hidden = true;
+	document.body.classList.toggle("party", !!party);
+	banner("All aboard!", `The Swarm hits in ${Math.ceil(game.timer)} s · build towers on the wagons`, 3200);
 }
-$("playBtn").addEventListener("click", play);
-$("againBtn").addEventListener("click", play);
+$("playBtn").addEventListener("click", () => { localId = ME; play(); });
+$("againBtn").addEventListener("click", () => (party ? openLobby() : play()));
+$("lobbyStart").addEventListener("click", () => play());
+$("partyBtn").addEventListener("click", () => openLobby());
+$("lobbyBack").addEventListener("click", () => {
+	party?.close();
+	party = null;
+	localId = ME;
+	lobby = false;
+	document.body.classList.remove("party");
+	$("lobby").hidden = true;
+	$("start").hidden = false;
+	newGame();
+});
 if (input.touch) $("keysHelp").textContent = "Left thumb moves · right thumb aims and fires (or let it auto-aim) · buttons for grenade, strike and building";
+
+// ---------- party lobby ----------
+
+function openLobby() {
+	sfx.start();
+	if (!party) {
+		party = new PartyHost();
+		party.onChange = () => { syncPads(); drawLobby(); };
+		const qr = qrcode(0, "M");
+		qr.addData(party.joinUrl);
+		qr.make();
+		$("qr").innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
+		$("roomCode").textContent = party.code;
+		$("joinUrl").textContent = `${location.host}/j`;
+	}
+	running = false;
+	lobby = true;
+	localId = null;
+	newGame();
+	document.body.classList.add("party");
+	for (const id of ["start", "end", "pause"]) $(id).hidden = true;
+	$("lobby").hidden = false;
+	drawLobby();
+}
+
+function drawLobby() {
+	if (!party) return;
+	const list = $("players");
+	list.innerHTML = "";
+	const heroes = game.heroes.filter((h) => party!.pads.get(h.id)?.connected);
+	for (const h of heroes) {
+		const li = document.createElement("li");
+		li.textContent = h.name;
+		li.style.setProperty("--c", hex(HERO_COLORS[h.slot % HERO_COLORS.length]));
+		list.append(li);
+	}
+	$("lobbyWait").textContent = !party.online ? "Connecting…" : heroes.length ? `${heroes.length} on board · press Start on any phone or here` : "Waiting for phones…";
+	($("lobbyStart") as HTMLButtonElement).disabled = !heroes.length;
+}
+
+// pads that join get a hero; pads gone for a while lose theirs
+function syncPads() {
+	if (!party) return;
+	for (const p of [...party.pads.values()]) {
+		const has = game.heroes.some((h) => h.id === p.id);
+		if (p.connected && !has) {
+			if (game.heroes.length >= MAX_PLAYERS) { party.send(p.id, { t: "full" }); party.forget(p.id); continue; }
+			const h = game.addPlayer(p.id, p.name);
+			if (running) toast(`${h.name} jumped aboard`);
+		}
+		if (has && !p.connected && lobby) { game.removePlayer(p.id); party.forget(p.id); }
+	}
+}
+
+function padInput(id: string): PlayerInput {
+	const p = party!.pads.get(id);
+	const h = game.heroes.find((h) => h.id === id)!;
+	if (!p) return idleInput();
+	if (!p.connected && performance.now() - p.goneAt > 30000) {
+		game.removePlayer(id);
+		party!.forget(id);
+		return idleInput();
+	}
+	const inp: PlayerInput = { mx: p.mx, my: p.my, ax: h.x + Math.cos(h.aim) * 8, ay: h.y + Math.sin(h.aim) * 8, fire: false, ability: p.grenade, ult: p.ult, cmds: p.cmds };
+	if (p.aim && Math.hypot(p.dx, p.dy) > 0.25) {
+		inp.ax = h.x + p.dx * 12;
+		inp.ay = h.y + p.dy * 12;
+		inp.fire = true;
+	} else {
+		const t = autoTarget(h);
+		if (t) { inp.ax = t.x; inp.ay = t.y; inp.fire = true; }
+	}
+	p.grenade = p.ult = false;
+	p.cmds = [];
+	return inp;
+}
+
+let lastStatus = 0;
+const padHp = new Map<string, number>();
+function sendStatus(now: number) {
+	if (!party || now - lastStatus < 120) return;
+	lastStatus = now;
+	const tail = game.trainX + trainSpan(game.cars).back;
+	for (const p of party.pads.values()) {
+		if (!p.connected) continue;
+		if (p.start && lobby) { p.start = false; play(); }
+		p.start = false;
+		const h = game.heroes.find((h) => h.id === p.id);
+		if (!h) continue;
+		const st: PadStatus = {
+			t: "s", slot: h.slot, name: h.name, lobby, coins: h.coins, hp: h.hp / HERO.hp, alive: h.alive,
+			back: Math.max(0, Math.ceil(h.respawnAt - game.t)), phase: game.phase, wave: game.wave, timer: Math.ceil(game.timer), ready: h.ready,
+			g: h.grenadeCd / HERO.grenadeCd, u: h.ult,
+			btns: running ? contextButtons(game, h).map((b) => ({ label: b.label, sub: b.sub, cost: b.cost, ok: b.cost === undefined || h.coins >= b.cost, cmd: b.cmd, cls: b.cls })) : [],
+			routes: running && game.phase === "build" ? game.routeOptions.map((r, i) => ({ name: r.name, blurb: r.blurb, votes: game.heroes.filter((x) => x.vote === i).length })) : [],
+			vote: h.vote,
+			behind: running && h.alive && h.x < tail - 10,
+			end: game.phase === "won" ? "won" : game.phase === "lost" ? "lost" : "",
+		};
+		party.send(p.id, st);
+		const prev = padHp.get(p.id) ?? 1;
+		if (st.hp < prev - 0.04 && h.alive) party.send(p.id, { t: "buzz", ms: 40 });
+		padHp.set(p.id, st.hp);
+	}
+}
 
 // ---------- messages ----------
 
@@ -142,7 +270,11 @@ function toast(text: string) {
 	el.textContent = text;
 	el.style.opacity = "1";
 	clearTimeout(toastTimer);
-	toastTimer = window.setTimeout(() => (el.style.opacity = "0"), 1600);
+	toastTimer = window.setTimeout(() => (el.style.opacity = "0"), 1800);
+}
+
+function heroName(id: string) {
+	return game.heroes.find((h) => h.id === id)?.name ?? "";
 }
 
 function onEvents(events: GameEvent[]) {
@@ -153,54 +285,82 @@ function onEvents(events: GameEvent[]) {
 			case "tracer": sfx.tower(); break;
 			case "death": sfx.death(); break;
 			case "boom": sfx.boom(ev.big); break;
-			case "coin": if (ev.hero === ME) sfx.coin(); break;
+			case "steam": sfx.pulse(); break;
+			case "twin":
+				sfx.boom(true);
+				banner("TWIN STRIKE!", "Two strikes at once tear the ground open", 1600);
+				break;
+			case "coin": if (ev.hero === localId || party) sfx.coin(); break;
 			case "build": case "sell": case "repair": sfx.build(); break;
 			case "pulse": sfx.pulse(); break;
 			case "strike": sfx.strike(); break;
-			case "denied": if (ev.id === ME) { sfx.denied(); toast(ev.why); } break;
+			case "denied":
+				if (ev.id === localId) { sfx.denied(); toast(ev.why); }
+				else party?.send(ev.id, { t: "buzz", ms: 60, text: ev.why });
+				break;
+			case "streak":
+				banner(`${ev.name.toUpperCase()}!`, `${heroName(ev.id)} +${ev.coins} coins`, 1400);
+				party?.send(ev.id, { t: "buzz", ms: 120, text: `${ev.name}! +${ev.coins}` });
+				break;
 			case "wave":
 				sfx.wave(ev.boss);
-				banner(`Wave ${ev.n}`, ev.boss ? "The Broodmother is coming. Towers barely scratch her" : ev.n === 1 ? "Here they come" : `${WAVES - ev.n + 1} to go`, 2200);
+				banner(`Wave ${ev.n}`, ev.boss ? "The Broodmother is coming. Towers barely scratch her" : ev.n === 1 ? "Here they come" : `${game.route.name} · ${WAVES - ev.n + 1} to go`, 2200);
 				break;
 			case "cleared":
 				sfx.cleared();
-				banner("Wave cleared", `+${ev.bonus} coins · build and repair`, 2000);
+				banner("Wave cleared", `+${ev.bonus} coins · a junction is coming: vote for a route`, 2400);
 				break;
-			case "structDown": {
+			case "adapt":
+				setTimeout(() => banner("The Swarm adapts", `It now shrugs off ${Math.round(ev.level * 100)}% of ${RESIST_NAME[ev.kind]}. Mix it up!`, 2800), 2600);
+				break;
+			case "route": banner(ev.name, ev.blurb, 2000); break;
+			case "carDown":
 				sfx.breach();
-				toast(game.structs[ev.id].kind === "gate" ? "A gate has fallen! Repair it with R" : "The wall is breached!");
+				toast(ev.id === 0 ? "The engine is wrecked!" : "A wagon is wrecked! Stand on it and repair (R)");
 				break;
-			}
-			case "towerDown": toast("A tower was destroyed"); break;
-			case "heroDown": if (ev.id === ME) banner("You're down", `Back in ${HERO.respawn} s`, 2000); break;
+			case "carHit": if (ev.id === 0 && game.loco.hp < game.loco.maxHp * 0.3) toast("The engine is failing! Repair it (R)"); break;
+			case "towerDown": toast("A tower was lost with its wagon"); break;
+			case "heroDown":
+				if (ev.id === localId) banner("You're down", `Back on the train in ${HERO.respawn} s`, 2000);
+				else party?.send(ev.id, { t: "buzz", ms: 400, text: "You're down" });
+				break;
 			case "won": case "lost": endMatch(ev.t === "won"); break;
 		}
 	}
 	const h = me();
-	if (h.hp < lastHp - 0.5) sfx.hurt();
-	lastHp = h.hp;
+	if (h) {
+		if (h.hp < lastHp - 0.5) sfx.hurt();
+		lastHp = h.hp;
+	}
 }
 
 function endMatch(won: boolean) {
 	running = false;
-	const h = me();
-	$("endTitle").textContent = won ? "Outpost held!" : "The Core fell";
-	$("endSub").textContent = won ? `You survived all ${WAVES} waves.` : `You held out until wave ${game.wave} of ${WAVES}.`;
+	$("endTitle").textContent = won ? "You reached Haven!" : "The train is lost";
+	$("endSub").textContent = won ? `All ${WAVES} waves survived. The Swarm couldn't stop you.` : `You made it to wave ${game.wave} of ${WAVES}, ${Math.round(game.trainX)} m down the line.`;
 	const mins = Math.floor((performance.now() - startedAt) / 60000);
-	const stats: [number | string, string][] = [
-		[h.stats.kills, "kills"], [h.stats.coins, "coins collected"], [h.stats.built, "towers built"], [`${mins} min`, "played"],
-	];
 	const box = $("endStats");
 	box.innerHTML = "";
-	for (const [v, l] of stats) {
+	const cell = (v: number | string, l: string, color?: number) => {
 		const d = document.createElement("div");
 		const b = document.createElement("b"), s = document.createElement("span");
 		b.textContent = String(v);
 		s.textContent = l;
+		if (color !== undefined) b.style.color = hex(color);
 		d.append(b, s);
 		box.append(d);
+	};
+	const h = me();
+	if (h && !party) {
+		cell(h.stats.kills, "kills");
+		cell(h.stats.coins, "coins collected");
+		cell(h.stats.bestStreak, "best streak");
+		cell(`${mins} min`, "played");
+	} else {
+		for (const x of [...game.heroes].sort((a, b) => b.stats.kills - a.stats.kills)) cell(x.stats.kills, `${x.name} kills · best streak ${x.stats.bestStreak}`, HERO_COLORS[x.slot % HERO_COLORS.length]);
 	}
-	setTimeout(() => ($("end").hidden = false), 1200);
+	$("againBtn").textContent = party ? "Back to lobby" : "Play again";
+	setTimeout(() => ($("end").hidden = false), 1500);
 }
 
 // ---------- HUD ----------
@@ -211,56 +371,140 @@ function set(id: string, prop: "text" | "width" | "height" | "class" | "display"
 	hudCache.set(key, value);
 	const el = $(id);
 	if (prop === "text") el.textContent = value;
-	else if (prop === "width") (el as HTMLElement).style.width = value;
-	else if (prop === "height") (el as HTMLElement).style.height = value;
-	else if (prop === "display") (el as HTMLElement).style.display = value;
+	else if (prop === "width") el.style.width = value;
+	else if (prop === "height") el.style.height = value;
+	else if (prop === "display") el.style.display = value;
 	else el.className = value;
 }
 const pct = (v: number) => `${Math.max(0, Math.min(100, v * 100)).toFixed(1)}%`;
 
+function buildTrainBar() {
+	const bar = $("trainBar");
+	bar.innerHTML = "";
+	// last wagon on the left, engine on the right, like the train on screen
+	for (let i = game.cars.length - 1; i >= 0; i--) {
+		const d = document.createElement("div");
+		d.className = i === 0 ? "car loco" : "car";
+		const f = document.createElement("i");
+		f.id = `car${i}`;
+		d.append(f);
+		bar.append(d);
+	}
+}
+
 function updateHud() {
 	const h = me();
-	set("coins", "text", String(h.coins));
+	set("coins", "text", h ? String(h.coins) : "");
+	set("coins", "display", h ? "flex" : "none");
 	if (game.phase === "build") {
-		set("waveText", "text", game.wave === 0 ? "Get ready" : `Wave ${game.wave} cleared`);
-		set("waveSub", "text", `Wave ${game.wave + 1} in ${Math.ceil(game.timer)} s`);
+		set("waveText", "text", game.wave === 0 ? "All aboard" : `Wave ${game.wave} cleared`);
+		const ready = game.heroes.filter((x) => x.ready).length;
+		set("waveSub", "text", lobby ? "Waiting in the station" : `Wave ${game.wave + 1} in ${Math.ceil(game.timer)} s${game.heroes.length > 1 ? ` · ${ready}/${game.heroes.length} ready` : ""}`);
 	} else {
 		set("waveText", "text", `Wave ${game.wave} of ${WAVES}`);
-		set("waveSub", "text", `${game.remaining} left`);
+		set("waveSub", "text", `${game.remaining} left · ${game.route.name}`);
 	}
-	set("coreBarFill", "width", pct(game.core.hp / game.core.maxHp));
-	set("meFill", "width", pct(h.hp / HERO.hp));
-	set("meText", "text", h.alive ? `Trooper · ${Math.ceil(h.hp)} health` : `Back in ${Math.max(0, Math.ceil(h.respawnAt - game.t))} s`);
-	set("skillQFill", "height", pct(h.grenadeCd / HERO.grenadeCd));
-	set("skillQ", "class", h.grenadeCd <= 0 ? "skill ready" : "skill");
-	set("skillEFill", "height", pct(1 - h.ult));
-	set("skillE", "class", h.ult >= 1 ? "skill ready" : "skill");
+	game.cars.forEach((c, i) => {
+		set(`car${i}`, "height", pct(Math.max(0, c.hp) / c.maxHp));
+		set(`car${i}`, "class", !c.alive ? "dead" : c.hp < c.maxHp * 0.35 ? "low" : "");
+	});
+	set("dist", "text", JOURNEY_M - game.trainX > 0 ? `${Math.round(JOURNEY_M - game.trainX)} m to Haven` : "Haven in sight");
+	const res = DAMAGE_KINDS.filter((k) => game.resist[k] > 0.01).map((k) => `${RESIST_NAME[k]} −${Math.round(game.resist[k] * 100)}%`).join(" · ");
+	set("adapt", "text", res ? `Swarm resists ${res}` : "");
+	set("adapt", "display", res ? "block" : "none");
+
+	set("bottom", "display", h ? "flex" : "none");
+	if (h) {
+		set("meFill", "width", pct(h.hp / HERO.hp));
+		set("meText", "text", h.alive ? (h.streak >= 5 ? `Streak ${h.streak}` : `Trooper · ${Math.ceil(h.hp)} health`) : `Back in ${Math.max(0, Math.ceil(h.respawnAt - game.t))} s`);
+		set("skillQFill", "height", pct(h.grenadeCd / HERO.grenadeCd));
+		set("skillQ", "class", h.grenadeCd <= 0 ? "skill ready" : "skill");
+		set("skillEFill", "height", pct(1 - h.ult));
+		set("skillE", "class", h.ult >= 1 ? "skill ready" : "skill");
+		const tail = game.trainX + trainSpan(game.cars).back;
+		set("warn", "display", running && h.alive && h.x < tail - 10 ? "block" : "none");
+	} else set("warn", "display", "none");
 
 	let bhp = 0, bmax = 0;
 	for (const e of game.enemies) if (e.kind === "brood") { bhp += e.hp; bmax += e.maxHp; }
 	set("boss", "display", bmax > 0 ? "block" : "none");
 	if (bmax > 0) set("bossFill", "width", pct(bhp / bmax));
 
+	updateTeam();
+	updateVote();
 	updateBuildPanel();
+}
+
+function updateTeam() {
+	const show = !!party && running;
+	set("team", "display", show ? "flex" : "none");
+	if (!show) return;
+	const sig = game.heroes.map((h) => `${h.name}${h.coins}${h.alive}${h.ready}${Math.round(h.hp / 12)}`).join("|") + game.phase;
+	if (hudCache.get("team") === sig) return;
+	hudCache.set("team", sig);
+	const el = $("team");
+	el.innerHTML = "";
+	for (const h of game.heroes) {
+		const d = document.createElement("div");
+		d.className = h.alive ? "" : "down";
+		d.style.setProperty("--c", hex(HERO_COLORS[h.slot % HERO_COLORS.length]));
+		const n = document.createElement("b");
+		n.textContent = h.name + (game.phase === "build" && h.ready ? " ✓" : "");
+		const c = document.createElement("em");
+		c.textContent = String(h.coins);
+		const bar = document.createElement("i");
+		bar.style.width = pct(h.hp / HERO.hp);
+		d.append(n, c, bar);
+		el.append(d);
+	}
+}
+
+function updateVote() {
+	const show = running && game.phase === "build" && game.routeOptions.length > 0;
+	const h = me();
+	const sig = show ? game.routeOptions.map((r, i) => `${r.id}${game.heroes.filter((x) => x.vote === i).map((x) => x.slot).join(",")}`).join("|") + (h?.vote ?? "") + (h?.ready ?? "") + !!h : "";
+	if (hudCache.get("vote") === sig) return;
+	hudCache.set("vote", sig);
+	const el = $("vote");
+	el.style.display = show ? "flex" : "none";
+	el.innerHTML = "";
+	if (!show) return;
+	const title = document.createElement("p");
+	title.textContent = "Junction ahead · vote for a route";
+	el.append(title);
+	game.routeOptions.forEach((r, i) => {
+		const b = document.createElement("button");
+		b.dataset.pick = String(i);
+		b.className = h?.vote === i ? "picked" : "";
+		b.style.setProperty("--tint", hex(r.tint));
+		const t = document.createElement("b");
+		t.textContent = `${input.touch || !h ? "" : i === 0 ? "[Z] " : "[C] "}${r.name}`;
+		const s = document.createElement("span");
+		s.textContent = r.blurb;
+		const dots = document.createElement("div");
+		dots.className = "dots";
+		for (const x of game.heroes.filter((x) => x.vote === i)) {
+			const dot = document.createElement("i");
+			dot.style.background = hex(HERO_COLORS[x.slot % HERO_COLORS.length]);
+			dots.append(dot);
+		}
+		b.append(t, s, dots);
+		el.append(b);
+	});
+	if (h && !h.ready) {
+		const go = document.createElement("button");
+		go.dataset.pick = "ready";
+		go.className = "ready";
+		go.textContent = input.touch ? "Ready" : "[Enter] Ready";
+		el.append(go);
+	}
 }
 
 function updateBuildPanel() {
 	const h = me();
-	const pad = nearPad();
-	const tw = pad >= 0 ? game.towers[pad] : null;
-	const dmg = pad < 0 ? nearDamaged() : null;
-	const btns: { cls: string; label: string; sub: string; cost?: number; cmd: Command; key: string }[] = [];
-	if (running && pad >= 0 && !tw) {
-		KINDS.forEach((k, i) => btns.push({ cls: `t-${k}`, label: LABEL[k], sub: BLURB[k], cost: TOWER[k].cost[0], cmd: { t: "build", pad, kind: k }, key: String(i + 1) }));
-	} else if (running && tw) {
-		if (tw.lvl < 2) btns.push({ cls: `t-${tw.kind}`, label: `Upgrade ${LABEL[tw.kind]}`, sub: `level ${tw.lvl + 2}`, cost: TOWER[tw.kind].cost[tw.lvl + 1], cmd: { t: "upgrade", pad }, key: "U" });
-		btns.push({ cls: "", label: "Sell", sub: `+${Math.floor(tw.spent / 2)}`, cmd: { t: "sell", pad }, key: "X" });
-	} else if (running && dmg) {
-		btns.push({ cls: "", label: dmg.alive ? `Repair ${dmg.kind}` : `Rebuild ${dmg.kind}`, sub: `${Math.round((dmg.hp / dmg.maxHp) * 100)}%`, cost: REPAIR_COST, cmd: { t: "repair" }, key: "R" });
-	}
-	if (running && game.phase === "build" && !h.ready) btns.push({ cls: "", label: "Start wave", sub: "now", cmd: { t: "ready" }, key: "Enter" });
-
-	const sig = btns.map((b) => `${b.label}${b.sub}${b.cost}${b.cost !== undefined && h.coins >= b.cost}`).join("|");
+	const btns = running && h ? contextButtons(game, h) : [];
+	if (running && h && game.phase === "build" && !h.ready && game.routeOptions.length === 0) btns.push({ cls: "", label: "Start wave", sub: "now", key: "Enter", cmd: { t: "ready" } });
+	const sig = btns.map((b) => `${b.label}${b.sub}${b.cost}${h && b.cost !== undefined && h.coins >= b.cost}`).join("|");
 	if (hudCache.get("build") === sig) return;
 	hudCache.set("build", sig);
 	const el = $("build");
@@ -270,7 +514,7 @@ function updateBuildPanel() {
 		const btn = document.createElement("button");
 		btn.className = b.cls;
 		btn.dataset.cmd = JSON.stringify(b.cmd);
-		btn.disabled = b.cost !== undefined && h.coins < b.cost;
+		btn.disabled = b.cost !== undefined && h!.coins < b.cost;
 		const t = document.createElement("b");
 		t.textContent = b.label;
 		const s = document.createElement("span");
@@ -282,27 +526,34 @@ function updateBuildPanel() {
 }
 
 // ids for the bar fills
-$("coreBar").firstElementChild!.id = "coreBarFill";
 $("me").querySelector(".bar i")!.id = "meFill";
 $("skillQ").querySelector("i")!.id = "skillQFill";
 $("skillE").querySelector("i")!.id = "skillEFill";
 $("boss").querySelector(".bar i")!.id = "bossFill";
 
+newGame();
+renderer.resize();
+addEventListener("resize", () => renderer.resize());
+
 // ---------- the loop ----------
 
+const MOVE_KEYS = ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"];
 let last = performance.now();
 let slowFor = 0;
 function frame(now: number) {
 	const dt = Math.min(0.1, (now - last) / 1000);
 	last = now;
-	const h = me();
 	const mouseWorld = input.mouse.seen && !input.touch ? renderer.screenToWorld(input.mouse.x, input.mouse.y) : null;
+	if (party && running && !localId && (input.mouse.down || MOVE_KEYS.some((k) => input.keys.has(k)))) joinLocal();
 	if (running && !paused) {
 		acc += dt;
 		let steps = 0;
 		while (acc >= DT && steps < 5) {
-			const inp = input.sample(h.alive ? h : null, mouseWorld, autoTarget);
-			game.step(new Map([[ME, inp]]));
+			const inputs = new Map<string, PlayerInput>();
+			const h = me();
+			if (h) inputs.set(h.id, input.sample(h.alive ? h : null, mouseWorld, () => autoTarget(h)));
+			if (party) for (const x of [...game.heroes]) if (x.id !== localId) inputs.set(x.id, padInput(x.id));
+			game.step(inputs);
 			onEvents(game.events);
 			acc -= DT;
 			steps++;
@@ -312,12 +563,18 @@ function frame(now: number) {
 		slowFor = dt > 1 / 40 ? slowFor + dt : Math.max(0, slowFor - dt);
 		if (slowFor > 3 && renderer.high) { renderer.setQuality(false); toast("Switched to low graphics (G to change)"); slowFor = 0; }
 	}
-	renderer.draw(game, running && !paused ? acc / DT : 1, running && !paused ? dt : 0, ME, mouseWorld, now);
+	sendStatus(now);
+	const h = me();
+	renderer.draw(game, running && !paused ? acc / DT : 1, paused ? 0 : dt, {
+		localId,
+		aim: h?.alive && mouseWorld ? mouseWorld : null,
+		party: !!party,
+		now,
+	});
 	updateHud();
 	requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-
 // handy for testing in the browser console: defender.game()
-(window as unknown as { defender: object }).defender = { game: () => game };
+(window as unknown as { defender: object }).defender = { game: () => game, party: () => party };

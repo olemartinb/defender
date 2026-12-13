@@ -1,6 +1,6 @@
 // One Worker serves the whole game at defender.olemart.in: worker/index.js answers with
-// the built files packed in by scripts/embed.mjs. The multiplayer server (a Durable Object
-// per match) will be added to this same Worker.
+// the built files packed in by scripts/embed.mjs, and a Durable Object per party room
+// relays phone controllers to the host screen.
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "defender",
@@ -8,5 +8,7 @@
 	"main": "worker/index.js",
 	"compatibility_date": "2026-12-01",
 	"workers_dev": false,
-	"routes": [{ "pattern": "defender.olemart.in", "custom_domain": true }]
+	"routes": [{ "pattern": "defender.olemart.in", "custom_domain": true }],
+	"durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Room" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 }

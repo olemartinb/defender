@@ -1,4 +1,9 @@
-// Serves the game. Hashed files under /assets/ are cached for a year; the page itself is always fresh.
+// Serves the game at defender.olemart.in and runs the party rooms.
+// Files: the built game, packed in by scripts/embed.mjs. Hashed files under /assets/ are
+// cached for a year; pages are always fresh.
+// Rooms: one Durable Object per 4-letter code relays messages between the host screen
+// (which runs the match) and the phones (which only send sticks and button presses).
+import { DurableObject } from "cloudflare:workers";
 import files from "./generated/files.js";
 
 const decoded = new Map();
@@ -8,9 +13,19 @@ const bytes = (path) => {
 };
 
 export default {
-	async fetch(request) {
+	async fetch(request, env) {
 		const url = new URL(request.url);
 		let path = url.pathname;
+
+		const room = path.match(/^\/room\/([A-Z]{4})$/);
+		if (room) {
+			if (request.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket", { status: 426 });
+			return env.ROOM.get(env.ROOM.idFromName(room[1])).fetch(request);
+		}
+		// short link for phones: /j/ABCD
+		const join = path.match(/^\/j(?:\/([A-Za-z]{0,4}))?\/?$/);
+		if (join) return Response.redirect(`${url.origin}/pad.html${join[1] ? `?r=${join[1].toUpperCase()}` : ""}`, 302);
+
 		if (path === "/" || !files[path]) path = path.startsWith("/assets/") ? path : "/index.html";
 		const f = files[path];
 		if (!f) return new Response("Not found", { status: 404 });
@@ -18,3 +33,75 @@ export default {
 		return new Response(bytes(path), { headers: { "content-type": f.type, "cache-control": cache, "x-content-type-options": "nosniff" } });
 	},
 };
+
+const MAX_PADS = 12;
+
+export class Room extends DurableObject {
+	async fetch(request) {
+		const url = new URL(request.url);
+		const role = url.searchParams.get("role");
+		const id = (url.searchParams.get("id") ?? "").replace(/[^a-z0-9]/gi, "").slice(0, 24);
+		const name = (url.searchParams.get("name") ?? "").slice(0, 24);
+		const [client, server] = Object.values(new WebSocketPair());
+
+		if (role === "host") {
+			for (const old of this.ctx.getWebSockets("host")) safeClose(old, 4000, "Another screen took over");
+			this.ctx.acceptWebSocket(server, ["host"]);
+			server.serializeAttachment({ role: "host" });
+			const pads = this.ctx.getWebSockets("pad").map((ws) => ws.deserializeAttachment()).map((a) => ({ id: a.id, name: a.name }));
+			server.send(JSON.stringify({ pads }));
+		} else if (role === "pad" && id) {
+			for (const old of this.ctx.getWebSockets(`pad:${id}`)) safeClose(old, 4001, "Replaced");
+			if (this.ctx.getWebSockets("pad").length >= MAX_PADS) return new Response("Room is full", { status: 429 });
+			this.ctx.acceptWebSocket(server, ["pad", `pad:${id}`]);
+			server.serializeAttachment({ role: "pad", id, name });
+			const hosts = this.ctx.getWebSockets("host");
+			if (!hosts.length) server.send(JSON.stringify({ t: "nohost" }));
+			for (const h of hosts) safeSend(h, JSON.stringify({ from: id, join: name }));
+		} else {
+			return new Response("Bad request", { status: 400 });
+		}
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	webSocketMessage(ws, msg) {
+		if (typeof msg !== "string" || msg.length > 8192) return;
+		const a = ws.deserializeAttachment();
+		if (a.role === "host") {
+			// "padId|json" or "*|json"
+			const bar = msg.indexOf("|");
+			if (bar < 0) return;
+			const to = msg.slice(0, bar), body = msg.slice(bar + 1);
+			for (const p of this.ctx.getWebSockets(to === "*" ? "pad" : `pad:${to}`)) safeSend(p, body);
+		} else {
+			let m;
+			try { m = JSON.parse(msg); } catch { return; }
+			const out = JSON.stringify({ from: a.id, m });
+			for (const h of this.ctx.getWebSockets("host")) safeSend(h, out);
+		}
+	}
+
+	webSocketClose(ws, code, reason) {
+		this.left(ws);
+		safeClose(ws, code === 1005 ? 1000 : code, reason);
+	}
+
+	webSocketError(ws) {
+		this.left(ws);
+	}
+
+	left(ws) {
+		const a = ws.deserializeAttachment();
+		if (!a || a.role !== "pad") return;
+		// a phone that reconnected already has a newer socket: not a leave
+		if (this.ctx.getWebSockets(`pad:${a.id}`).some((o) => o !== ws && o.readyState === WebSocket.OPEN)) return;
+		for (const h of this.ctx.getWebSockets("host")) safeSend(h, JSON.stringify({ from: a.id, leave: 1 }));
+	}
+}
+
+function safeSend(ws, data) {
+	try { ws.send(data); } catch { /* closing */ }
+}
+function safeClose(ws, code, reason) {
+	try { ws.close(code, reason); } catch { /* already closed */ }
+}
