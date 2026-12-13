@@ -464,6 +464,11 @@ function updateHud() {
 		set("waveText", "text", `Wave ${game.wave} of ${WAVES}`);
 		set("waveSub", "text", `${game.remaining} left · ${game.route.name}`);
 	}
+	// a Depot couples on new wagons mid-run, so the bar has to grow with the train
+	if ($("trainBar").children.length !== game.cars.length) {
+		buildTrainBar();
+		for (const k of [...hudCache.keys()]) if (k.startsWith("car")) hudCache.delete(k);
+	}
 	game.cars.forEach((c, i) => {
 		set(`car${i}`, "height", pct(Math.max(0, c.hp) / c.maxHp));
 		set(`car${i}`, "class", !c.alive ? "dead" : c.hp < c.maxHp * 0.35 ? "low" : "");
@@ -655,7 +660,7 @@ function frame(now: number) {
 			if (h) inputs.set(h.id, input.sample(h.alive ? h : null, mouseWorld, () => autoTarget(h)));
 			if (party) for (const x of [...game.heroes]) if (x.id !== localId) inputs.set(x.id, padInput(x.id));
 			game.step(inputs);
-			onEvents(game.events);
+			try { onEvents(game.events); } catch (err) { logOnce(err); }
 			acc -= DT;
 			steps++;
 		}
@@ -664,16 +669,26 @@ function frame(now: number) {
 		slowFor = dt > 1 / 40 ? slowFor + dt : Math.max(0, slowFor - dt);
 		if (slowFor > 3 && renderer.high) { renderer.setQuality(false); toast("Switched to low graphics (G to change)"); slowFor = 0; }
 	}
-	sendStatus(now);
-	const h = me();
-	renderer.draw(game, running && !paused ? acc / DT : 1, paused ? 0 : dt, {
-		localId,
-		aim: h?.alive && mouseWorld ? mouseWorld : null,
-		party: !!party,
-		now,
-	});
-	updateHud();
+	// a bug in the screen or HUD code must never stop the game itself
+	try {
+		sendStatus(now);
+		const h = me();
+		renderer.draw(game, running && !paused ? acc / DT : 1, paused ? 0 : dt, {
+			localId,
+			aim: h?.alive && mouseWorld ? mouseWorld : null,
+			party: !!party,
+			now,
+		});
+		updateHud();
+	} catch (err) {
+		logOnce(err);
+	}
 	requestAnimationFrame(frame);
+}
+
+let reported = 0;
+function logOnce(err: unknown) {
+	if (reported++ < 3) console.error(err);
 }
 requestAnimationFrame(frame);
 
