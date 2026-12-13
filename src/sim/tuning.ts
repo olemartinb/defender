@@ -1,7 +1,7 @@
 // Every gameplay number lives here, so balancing never means hunting through code.
 
 export type TowerKind = "blaster" | "flamer" | "frost" | "ballista";
-export type EnemyKind = "skitter" | "brute" | "spitter" | "boomer" | "brood";
+export type EnemyKind = "skitter" | "brute" | "spitter" | "boomer" | "brood" | "worm";
 // what kind of harm a hit does; the Swarm learns to resist whatever hurt it most
 export type DamageKind = "kinetic" | "fire" | "frost" | "blast" | "pierce";
 export const DAMAGE_KINDS: DamageKind[] = ["kinetic", "fire", "frost", "blast", "pierce"];
@@ -10,7 +10,7 @@ export const TICK_HZ = 30;
 export const DT = 1 / TICK_HZ;
 
 export const WAVES = 10;
-export const BOSS_WAVES = [5, 10];
+export const BOSS_WAVES = [5, 7, 10]; // Broodmother on 5 and 10, the Sandworm on 7 and 10
 export const START_COINS = 100;
 export const FIRST_BREAK = 25; // seconds to build before wave 1
 export const BREAK = 14; // seconds between waves (the junction vote)
@@ -25,14 +25,18 @@ export const TRAIN = {
 	wagonLen: 7,
 	gap: 1,
 	width: 4.4,
-	locoHp: 3000,
+	locoHp: 2400,
 	wagonHp: 900,
 	padOffset: 1.8, // two pads per wagon, this far either side of its middle
 	noseOffset: 2.6, // one pad on the engine's front deck
 	ploughDps: 70, // damage a second to anything shoved along by the plough
+	maxWagons: 8,
 	leftBehind: 40, // a hero this far from the train gets a warning
 	despawn: 95, // enemies this far from the train give up
 };
+// the speed lever in the cab: slow, normal, fast
+export const THROTTLE = [0.55, 1, 1.6];
+export const THROTTLE_NAME = ["Slow", "Normal", "Fast"];
 export const JOURNEY_M = 1300; // shown as distance to Haven; the win is still clearing wave 10
 
 export const COIN_LIFE = 15;
@@ -70,6 +74,9 @@ export const HERO = {
 	ultDelay: 1,
 	padReach: 2.2,
 	repairReach: 1.5,
+	dashCd: 2.2,
+	dashTime: 0.16,
+	dashSpeed: 34,
 };
 
 // the hero's gun, bought up a level at a time from anywhere
@@ -107,11 +114,60 @@ export const ENEMY: Record<EnemyKind, EnemyStats> = {
 	spitter: { hp: 50, speed: 3.6, r: 0.55, dps: 0, heroDps: 0, coins: 3, towerMult: 1, aggro: 0 },
 	boomer: { hp: 40, speed: 4.6, r: 0.6, dps: 0, heroDps: 0, coins: 2, towerMult: 1, aggro: 3 },
 	brood: { hp: 3200, speed: 3.0, r: 2, dps: 80, heroDps: 30, coins: 60, towerMult: 0.1, aggro: 5 },
+	// burrows along the track behind the train; outrun it on Fast or shoot it down before it bites the last wagon
+	worm: { hp: 4200, speed: 4.0, r: 2.2, dps: 160, heroDps: 40, coins: 80, towerMult: 0.6, aggro: 0 },
 };
 
 export const SPITTER = { range: 12, shotCd: 1.7, shotDmg: 10, shotSpeed: 14 };
 export const BOOMER = { blast: 3.5, trainDmg: 160, heroDmg: 30 };
 export const BROOD = { spawnCd: 5, spawnN: 5 };
+export const WORM = { behind: 48 }; // starts this far behind the last wagon
+
+// supply crates in the sand beside the track
+export const CRATE = { every: 11, firstAt: 6, near: 1.6, behind: 70, minY: 9, maxY: 22 };
+export type CrateLoot = "coins" | "gun" | "strike" | "repair";
+export const CRATE_LOOT: CrateLoot[] = ["coins", "coins", "gun", "strike", "repair"];
+export const CRATE_COINS = 30;
+export const CRATE_REPAIR = 0.2;
+
+// upgrade cards: after each wave every player picks one of three
+export type PerkId =
+	| "rapid" | "power" | "multishot" | "pierce" | "cluster" | "nades" | "vampire" | "magnet"
+	| "boots" | "commander" | "greed" | "tough" | "charge" | "frostRounds" | "fireRounds" | "crit";
+export interface Perk { id: PerkId; name: string; text: string; max: number }
+export const PERKS: Perk[] = [
+	{ id: "crit", name: "Deadeye", text: "+12% chance of a critical hit (x2.2 damage)", max: 3 },
+	{ id: "rapid", name: "Hair Trigger", text: "Fire 20% faster", max: 3 },
+	{ id: "power", name: "Hollow Points", text: "Bullets hit 25% harder", max: 3 },
+	{ id: "multishot", name: "Spread Shot", text: "+1 bullet per shot", max: 2 },
+	{ id: "pierce", name: "Drill Rounds", text: "Bullets go through 1 more enemy", max: 2 },
+	{ id: "cluster", name: "Cluster Bombs", text: "Grenades burst into 3 more blasts", max: 2 },
+	{ id: "nades", name: "Bandolier", text: "Grenades recharge 35% faster", max: 2 },
+	{ id: "vampire", name: "Blood Money", text: "Coins you pick up heal you", max: 1 },
+	{ id: "magnet", name: "Magnet", text: "Pull coins from twice as far", max: 2 },
+	{ id: "boots", name: "Sprint Boots", text: "Run 15% faster, dash more often", max: 2 },
+	{ id: "commander", name: "Commander", text: "Towers within 6 m of you fire 40% faster", max: 1 },
+	{ id: "greed", name: "Greed", text: "Coins you pick up are worth 25% more", max: 2 },
+	{ id: "tough", name: "Plating", text: "+40 max health and faster healing", max: 2 },
+	{ id: "charge", name: "Uplink", text: "Strike charges 50% faster", max: 2 },
+	{ id: "frostRounds", name: "Frost Rounds", text: "Bullets chill: slow enemies (combos with fire and blasts)", max: 1 },
+	{ id: "fireRounds", name: "Tracer Fire", text: "Bullets burn for extra fire damage (steam on chilled enemies)", max: 1 },
+];
+export const PERK_CHOICES = 3;
+export const CRIT = { chance: 0.05, mult: 2.2, perPerk: 0.12 };
+// calling the next wave while the current one is still out there pays a bonus
+export const EARLY_BONUS = (wave: number) => 12 + 3 * wave;
+
+// extra wagons from the Depot
+export type WagonType = "flat" | "turret" | "repair" | "armory";
+export const WAGON_INFO: Record<Exclude<WagonType, "flat">, { name: string; text: string }> = {
+	turret: { name: "Turret wagon", text: "three tower pads instead of two" },
+	repair: { name: "Repair wagon", text: "slowly mends every car" },
+	armory: { name: "Armoury wagon", text: "gun upgrades cost 30% less" },
+};
+export const REPAIR_WAGON_HPS = 9; // health a second to each car, per repair wagon
+export const ARMORY_DISCOUNT = 0.3;
+export const DEPOT_WAVES = [2, 4, 6, 8]; // a Depot is one of the two routes after these waves
 
 export interface TowerStats {
 	cost: number[]; // build, then each upgrade
@@ -162,6 +218,7 @@ export interface Route {
 	repair: number; // share of every car's health restored when you take it
 	bonus: number; // coins each, up front
 	tint: number; // ground colour
+	wagon?: WagonType; // a Depot couples on a new wagon
 }
 export const ROUTES: Route[] = [
 	{ id: "dunes", name: "Dune Sea", blurb: "The usual", count: 1, coins: 1, repair: 0, bonus: 0, tint: 0xe2a86c },
@@ -170,6 +227,7 @@ export const ROUTES: Route[] = [
 	{ id: "scrap", name: "Scrapyard", blurb: "+40 coins each, but Brutes", count: 1.1, coins: 1, repair: 0, bonus: 40, tint: 0x9d8d7d },
 	{ id: "glass", name: "Glass Flats", blurb: "Fast and open, coins x1.3", count: 1.2, coins: 1.3, repair: 0, bonus: 0, tint: 0xd9c9a8 },
 ];
+export const DEPOT: Route = { id: "depot", name: "Depot", blurb: "", count: 1, coins: 1, repair: 0, bonus: 0, tint: 0xa89a8a };
 
 // more players: more enemies, a little more health each
 const COUNT_MULT = [1, 1.6, 2.2, 2.8];
@@ -187,13 +245,14 @@ export function waveSpec(n: number, players: number, route: Route): WaveSpec {
 	const extraBrutes = route.id === "scrap" ? 2 : 0;
 	return {
 		counts: {
-			skitter: Math.round((18 + 12 * n) * m),
+			skitter: Math.round((20 + 15 * n) * m),
 			brute: n >= 3 || extraBrutes ? Math.round((Math.floor((n - 1) / 2) + extraBrutes) * m) : 0,
 			spitter: n >= 4 ? Math.round((n - 2) * m) : 0,
 			boomer: n >= 3 ? Math.round((n - 1) * m) : 0,
-			brood: BOSS_WAVES.includes(n) ? (n >= 10 ? 2 : 1) : 0,
+			brood: n === 5 || n === 10 ? 1 : 0,
+			worm: n === 7 || n === 10 ? 1 : 0,
 		},
 		duration: 18 + n * 2,
-		hpMult: (1 + 0.07 * (n - 1)) * HP_MULT[p],
+		hpMult: (1 + 0.13 * (n - 1)) * HP_MULT[p],
 	};
 }

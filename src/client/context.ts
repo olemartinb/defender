@@ -1,7 +1,8 @@
 // What a hero can do where they stand: build, upgrade, sell or repair. The host screen
 // and the phone controllers both show these buttons.
 import type { Command, Game, Hero } from "../sim/game";
-import { GUN, REPAIR_COST, SELL_REFUND, TOWER, type TowerKind } from "../sim/tuning";
+import { carDist } from "../sim/train";
+import { EARLY_BONUS, GUN, HERO, PERKS, REPAIR_COST, SELL_REFUND, THROTTLE_NAME, TOWER, type TowerKind } from "../sim/tuning";
 
 export const KINDS: TowerKind[] = ["blaster", "flamer", "frost", "ballista"];
 export const LABEL: Record<TowerKind, string> = { blaster: "Blaster", flamer: "Flamer", frost: "Frost", ballista: "Ballista" };
@@ -29,6 +30,11 @@ export function contextButtons(game: Game, h: Hero): Btn[] {
 			out.push({ cls: "", label: "Sell", sub: `+${Math.floor(tw.spent * SELL_REFUND)}`, key: "X", cmd: { t: "sell", pad } });
 		}
 	}
+	// the speed lever in the engine's cab
+	if (carDist(game.loco, game.trainX, h.x, h.y) <= HERO.repairReach) {
+		const next = (game.throttle + 1) % THROTTLE_NAME.length;
+		out.push({ cls: "lever", label: `Speed: ${THROTTLE_NAME[game.throttle]}`, sub: `to ${THROTTLE_NAME[next]}`, key: "T", cmd: { t: "throttle", level: next } });
+	}
 	const car = game.nearestDamagedCar(h.x, h.y);
 	if (car) {
 		const what = car.kind === "loco" ? "engine" : "wagon";
@@ -38,9 +44,28 @@ export function contextButtons(game: Game, h: Hero): Btn[] {
 }
 
 // the next gun upgrade, if there is one
-export function gunOffer(h: Hero) {
-	const next = GUN[h.gun + 1];
-	return next ? { name: next.name, cost: next.cost, ok: h.coins >= next.cost } : null;
+export function gunOffer(game: Game, h: Hero) {
+	const cost = game.gunCost(h);
+	return cost === null ? null : { name: GUN[h.gun + 1].name, cost, ok: h.coins >= cost };
+}
+
+export function cards(h: Hero) {
+	return h.offer.map((id) => {
+		const p = PERKS.find((p) => p.id === id)!;
+		const have = h.perks[id] ?? 0;
+		return { name: p.name, text: p.text, level: have ? `${have + 1}/${p.max}` : "" };
+	});
+}
+
+export function earlyOffer(game: Game) {
+	return game.canCallEarly() ? { bonus: EARLY_BONUS(game.wave), next: game.wave + 1 } : null;
+}
+
+// a short line of a hero's numbers
+export function statLine(game: Game, h: Hero) {
+	const s = game.heroStats(h);
+	const shots = s.shots > 1 ? `x${s.shots} ` : "";
+	return `DMG ${Math.round(s.dmg)} ${shots}· ${s.rate.toFixed(1)}/s · Crit ${Math.round(s.crit * 100)}% · Speed ${s.speed.toFixed(1)}${s.pierce ? ` · Pierce ${s.pierce}` : ""}`;
 }
 
 // ---------- the phone link ----------
@@ -52,6 +77,7 @@ export type PadMsg =
 	| { t: "g" } // grenade
 	| { t: "u" } // strike
 	| { t: "c"; c: Command }
+	| { t: "d" } // dash
 	| { t: "start" };
 
 export interface PadStatus {
@@ -69,6 +95,10 @@ export interface PadStatus {
 	ready: boolean;
 	g: number; // grenade cooldown 0..1 (0 = ready)
 	gun: string; // current gun
+	d: number; // dash cooldown 0..1
+	cards: { name: string; text: string; level: string }[];
+	early: { bonus: number; next: number } | null;
+	stats: string;
 	gunNext: { name: string; cost: number; ok: boolean } | null;
 	u: number; // strike charge 0..1
 	btns: { label: string; sub: string; cost?: number; ok: boolean; cmd: Command; cls: string }[];

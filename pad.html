@@ -52,6 +52,10 @@ button{cursor:pointer;touch-action:manipulation}
 .btn em{font-style:normal;color:var(--gold);font-weight:700}
 .btn:disabled{opacity:.4}
 #ctx>.btn{flex:1 1 40%}
+.card{min-height:0;padding:6px 10px;border:2px solid var(--gold);text-align:left;background:linear-gradient(160deg,rgba(90,50,20,.6),rgba(40,24,14,.6))}
+.card b{color:#ffe3bd}
+.row:has(#gren){display:grid;grid-template-columns:1fr 1fr}
+#earlyBtn{background:var(--accent);color:#1c120d;font-weight:700;border:0}
 #gunBtn.ready{border-color:var(--gold);box-shadow:0 0 14px #ffcf3a66}
 .btn:active:not(:disabled){background:rgba(255,255,255,.16)}
 .btn.t-blaster b{color:#7cc8ff}.btn.t-flamer b{color:#ffa060}.btn.t-frost b{color:#a8f4ff}.btn.fix b{color:#8affc0}
@@ -85,13 +89,17 @@ button{cursor:pointer;touch-action:manipulation}
   <div class="zone" id="move"><span>Move</span><div class="ring"></div><div class="knob"></div></div>
   <div id="mid">
     <div id="msg"></div>
+    <div id="cards" style="display:grid;gap:6px"></div>
     <div id="behind" hidden>The train is leaving! Run right!</div>
     <div class="row">
       <button class="btn skill" id="gren"><i></i><span><b>Grenade</b></span></button>
       <button class="btn skill" id="ult"><i></i><span><b>Strike</b></span></button>
+      <button class="btn skill" id="dashBtn"><i></i><span><b>Dash</b></span></button>
       <button class="btn skill" id="gunBtn"><span><b id="gunName">Gun</b><small id="gunCost"></small></span></button>
     </div>
     <div id="ctx" class="row" style="flex-wrap:wrap"></div>
+    <button class="btn" id="earlyBtn" hidden></button>
+    <small id="stats" style="color:var(--dim);text-align:center;font-size:11px"></small>
     <div id="routes" style="display:grid;gap:8px"></div>
   </div>
   <div class="zone" id="aim"><span>Aim &amp; shoot<br><small>let go to auto-aim</small></span><div class="ring"></div><div class="knob"></div></div>

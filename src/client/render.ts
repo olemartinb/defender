@@ -9,6 +9,7 @@ import { HERO_COLORS } from "./colors";
 export { HERO_COLORS };
 const DECK = 1.25; // height of the wagon decks
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const THROTTLE_SMOKE = [0.6, 1, 2.2];
 
 type Part = [THREE.BufferGeometry, number, THREE.Matrix4?];
 
@@ -82,14 +83,26 @@ function enemyModels(): Record<EnemyKind, THREE.BufferGeometry> {
 			[box, 0x1d0828, M(-0.6, -0.5, 1.5, 0.2, 0.2, 1.4, -0.2)],
 			[box, 0x1d0828, M(-0.6, -0.5, -1.5, 0.2, 0.2, 1.4, 0.2)],
 		]),
+		// the Sandworm's head: a ring of teeth around a dark maw, facing +x
+		worm: model([
+			[sph, 0xc48a52, M(0, 0, 0, 1.6, 1.25, 1.25)],
+			[sph, 0x2a0a10, M(1.35, 0.05, 0, 0.35, 0.9, 0.9)],
+			...Array.from({ length: 8 }, (_, i): Part => {
+				const a = (i / 8) * Math.PI * 2;
+				return [ico, 0xf2e6cf, M(1.35, Math.sin(a) * 0.85, Math.cos(a) * 0.85, 0.35, 0.16, 0.16)];
+			}),
+			[box, 0x8a5a32, M(-0.4, 0.95, 0, 1.6, 0.25, 0.3)],
+		]),
 	};
 }
 
 const COIN_COLOR = [0xb8582a, 0xf2f6fa, 0xffcf3a];
 const COIN_SIZE = [0.95, 1.15, 1.5];
-const ENEMY_Y: Record<EnemyKind, number> = { skitter: 0.4, brute: 0.85, spitter: 0.5, boomer: 0.6, brood: 1.4 };
-const ENEMY_BASE_R: Record<EnemyKind, number> = { skitter: 0.45, brute: 0.95, spitter: 0.55, boomer: 0.6, brood: 2 };
-const ENEMY_CAP: Record<EnemyKind, number> = { skitter: 600, brute: 80, spitter: 100, boomer: 100, brood: 6 };
+const ENEMY_Y: Record<EnemyKind, number> = { skitter: 0.4, brute: 0.85, spitter: 0.5, boomer: 0.6, brood: 1.4, worm: 1.1 };
+const ENEMY_BASE_R: Record<EnemyKind, number> = { skitter: 0.45, brute: 0.95, spitter: 0.55, boomer: 0.6, brood: 2, worm: 2.2 };
+const ENEMY_CAP: Record<EnemyKind, number> = { skitter: 600, brute: 80, spitter: 100, boomer: 100, brood: 6, worm: 4 };
+const WORM_SEGS = 12;
+const LOOT_COLOR = { coins: 0xc89bff, gun: 0xffcf3a, strike: 0xff5a3a, repair: 0x8affc0 };
 // how the Swarm looks once it has hardened against each kind of damage
 const ADAPT_TINT = { kinetic: [0.7, 0.78, 0.95], fire: [1.5, 0.75, 0.35], frost: [0.8, 1.15, 1.45], blast: [0.5, 0.45, 0.45], pierce: [1.3, 1.2, 0.6] };
 
@@ -150,6 +163,16 @@ export class Renderer {
 	private boltMesh: THREE.InstancedMesh;
 	private fx: Fx[] = [];
 	private cars: { group: THREE.Group; mats: THREE.MeshStandardMaterial[]; hp: number; flash: number }[] = [];
+	private game: Game | null = null;
+	private wormMesh: THREE.InstancedMesh;
+	private crateMesh: THREE.InstancedMesh;
+	private beamMesh: THREE.InstancedMesh;
+	private overlay: HTMLCanvasElement;
+	private ctx2d: CanvasRenderingContext2D;
+	private labels: { x: number; y: number; z: number; text: string; color: string; size: number; life: number; max: number }[] = [];
+	private hpSeen = new Map<number, { hp: number; acc: number; at: number; x: number; y: number }>();
+	private localId: string | null = null;
+	private party = false;
 	private padRings: THREE.Mesh[] = [];
 	private towerObjs: ({ key: string; group: THREE.Group; head: THREE.Object3D } | null)[] = [];
 	private heroObjs = new Map<string, THREE.Group>();
@@ -224,6 +247,27 @@ export class Renderer {
 			s.add(m);
 		}
 
+		this.wormMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 14, 10), new THREE.MeshLambertMaterial({ color: 0xb07a48 }), WORM_SEGS * 4);
+		this.wormMesh.castShadow = true;
+		this.wormMesh.count = 0;
+		this.wormMesh.frustumCulled = false;
+		s.add(this.wormMesh);
+		this.crateMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.3, 1.1, 1.3), new THREE.MeshLambertMaterial({ color: 0xa8743a }), 40);
+		this.crateMesh.castShadow = true;
+		this.crateMesh.count = 0;
+		this.crateMesh.frustumCulled = false;
+		s.add(this.crateMesh);
+		this.beamMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.35, 0.35, 1, 10, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff0a0, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }), 40);
+		this.beamMesh.count = 0;
+		this.beamMesh.frustumCulled = false;
+		s.add(this.beamMesh);
+
+		// floating numbers are drawn on a 2D layer over the 3D view
+		this.overlay = document.createElement("canvas");
+		this.overlay.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
+		container.appendChild(this.overlay);
+		this.ctx2d = this.overlay.getContext("2d")!;
+
 		const coinGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.1, 14);
 		this.coinMesh = new THREE.InstancedMesh(coinGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x2a2010, metalness: 0.35, roughness: 0.3 }), 900);
 		this.coinMesh.count = 0;
@@ -296,6 +340,9 @@ export class Renderer {
 	resize() {
 		const w = this.gl.domElement.parentElement!.clientWidth, h = this.gl.domElement.parentElement!.clientHeight;
 		this.gl.setSize(w, h, false);
+		const dpr = Math.min(devicePixelRatio, 2);
+		this.overlay.width = w * dpr;
+		this.overlay.height = h * dpr;
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
 	}
@@ -303,9 +350,19 @@ export class Renderer {
 	// ---------- the train ----------
 
 	private buildTrain(game: Game) {
-		if (this.cars.length) return;
+		if (this.game !== game) {
+			// a new match: clear out the old train
+			for (const c of this.cars) this.scene.remove(c.group);
+			for (const r of this.padRings) this.scene.remove(r);
+			for (const t of this.towerObjs) if (t) this.scene.remove(t.group);
+			this.cars = [];
+			this.padRings = [];
+			this.towerObjs = [];
+			this.game = game;
+		}
+		if (this.cars.length === game.cars.length && this.padRings.length === game.pads.length) return;
 		const steel = 0x5f6b78;
-		for (const car of game.cars) {
+		for (const car of game.cars.slice(this.cars.length)) {
 			const g = new THREE.Group();
 			const mats: THREE.MeshStandardMaterial[] = [];
 			const mat = (color: number, metal = 0.25) => {
@@ -359,13 +416,23 @@ export class Renderer {
 						add(new THREE.BoxGeometry(car.len / 3 - 0.35, 0.7, 0.22), mat(0x7d8a96), -car.len / 3 + (i * car.len) / 3, DECK + 0.35, side * (W / 2 - 0.11));
 					}
 				}
+				// Depot wagons: a coloured band and something on the deck to tell them apart
+				const band = { flat: 0, turret: 0xff5a3a, repair: 0x5cff8f, armory: 0xffcf3a }[car.type];
+				if (band) add(new THREE.BoxGeometry(car.len + 0.04, 0.2, W + 0.06), new THREE.MeshBasicMaterial({ color: band }), 0, DECK - 0.2, 0);
+				if (car.type === "repair") {
+					add(new THREE.BoxGeometry(0.4, 1.6, 0.4), mat(0x5cff8f), 0, DECK + 0.8, W / 2 - 0.5);
+					add(new THREE.BoxGeometry(1.6, 0.35, 0.4), mat(0x5cff8f), 0, DECK + 1.3, W / 2 - 0.5);
+					add(new THREE.BoxGeometry(0.35, 0.35, 1.6), mat(0x5cff8f), 0, DECK + 1.3, W / 2 - 0.5);
+				} else if (car.type === "armory") {
+					for (const [x, z] of [[-3, -1.6], [-3, 1.6], [3, -1.6], [3, 1.6]]) add(new THREE.BoxGeometry(0.7, 0.6, 0.6), mat(0x6b7a3a), x, DECK + 0.3, z);
+				}
 			}
 			this.scene.add(g);
 			this.cars.push({ group: g, mats, hp: car.hp, flash: 0 });
 		}
 		const ringGeo = new THREE.RingGeometry(1.0, 1.2, 6).rotateX(-Math.PI / 2);
 		const padGeo = new THREE.CylinderGeometry(1.1, 1.1, 0.08, 6);
-		for (let i = 0; i < game.pads.length; i++) {
+		for (let i = this.padRings.length; i < game.pads.length; i++) {
 			const pad = new THREE.Mesh(padGeo, new THREE.MeshLambertMaterial({ color: 0x4a525c }));
 			const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x36c9ff, transparent: true, opacity: 0.6 }));
 			ring.add(pad);
@@ -560,8 +627,9 @@ export class Renderer {
 					this.emit(ev.x, ev.y, 0.6, 3, 0xffe28a, 5, 0.18, 0.14);
 					break;
 				case "death": {
-					const big = ev.kind === "brood" ? 4 : ev.kind === "brute" ? 2 : 1;
-					const col = { skitter: 0x8b1e2d, brute: 0x5b2a6b, spitter: 0x7ccf3a, boomer: 0xff7a1a, brood: 0xb34aff }[ev.kind];
+					const big = ev.kind === "brood" || ev.kind === "worm" ? 4 : ev.kind === "brute" ? 2 : 1;
+					const col = { skitter: 0x8b1e2d, brute: 0x5b2a6b, spitter: 0x7ccf3a, boomer: 0xff7a1a, brood: 0xb34aff, worm: 0xc48a52 }[ev.kind];
+					if (ev.kind === "worm") { this.addFx("flash", ev.x, ev.y, 6, 0xffd27a, 0.7); this.kick(1.2); for (let k = 0; k < 10; k++) this.emit(ev.x - k * 1.6, ev.y, 0.8, 12, 0xc48a52, 6, 0.8, 0.35); }
 					this.emit(ev.x, ev.y, 0.5, 7 * big, col, 5 * Math.sqrt(big), 0.5, 0.22 * Math.sqrt(big));
 					this.emit(ev.x, ev.y, 0.5, 3 * big, 0x2a0a10, 3, 0.6, 0.18);
 					if (ev.kind === "brood") { this.addFx("flash", ev.x, ev.y, 5, 0xff7ab6, 0.6); this.kick(0.8); }
@@ -600,12 +668,40 @@ export class Renderer {
 					if (h) { this.addFx("ring", h.x, h.y, 2.5, 0xffcf3a, 0.5, game.onTrain(h.x, h.y) ? DECK : 0); this.emit(h.x, h.y, 1.2, 24, 0xffcf3a, 5, 0.6, 0.18, 1.2); }
 					break;
 				}
+				case "crit":
+					this.label(ev.x, ev.y, 2.2, `${ev.v}!`, "#ffe04a", 26, 0.8);
+					break;
+				case "dash": {
+					const h = game.heroes.find((h) => h.id === ev.id);
+					if (h) this.emit(h.x, h.y, 0.8, 14, HERO_COLORS[h.slot % HERO_COLORS.length], 3, 0.35, 0.25, 0.3, 0);
+					break;
+				}
+				case "crate": {
+					const c = LOOT_COLOR[ev.loot];
+					this.addFx("flash", ev.x, ev.y, 2.2, c, 0.4);
+					this.addFx("ring", ev.x, ev.y, 3, c, 0.5);
+					this.emit(ev.x, ev.y, 0.8, 30, 0xa8743a, 6, 0.7, 0.25);
+					this.emit(ev.x, ev.y, 1, 20, c, 5, 0.8, 0.18, 1.2);
+					const text = { coins: "+30 coins", gun: "Gun up!", strike: "Strike ready!", repair: "Train repaired!" }[ev.loot];
+					this.label(ev.x, ev.y, 2.5, text, `#${c.toString(16).padStart(6, "0")}`, 24, 1.4);
+					break;
+				}
+				case "restored":
+					for (const c of game.cars) { this.emit(game.trainX + c.off, 0, 1.8, 24, 0x8affc0, 4, 0.9, 0.2, 1.2); this.addFx("ring", game.trainX + c.off, 0, 4.5, 0x8affc0, 0.8, DECK); }
+					break;
+				case "wagon": {
+					const c = game.cars[ev.id];
+					this.addFx("flash", game.trainX + c.off, 0, 4, 0xffcf3a, 0.5, DECK);
+					this.emit(game.trainX + c.off, 0, 1.8, 40, 0xffcf3a, 5, 0.8, 0.22, 1.2);
+					break;
+				}
 				case "tracer":
 					this.tracers.push({ x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, life: 0.08 });
 					this.emit(ev.x2, ev.y2, 0.6, 2, 0x9fe0ff, 4, 0.15, 0.14);
 					break;
 				case "coin": {
 					const tier = coinTier(ev.v);
+					if (ev.hero === this.localId || (this.party && ev.v >= 2)) this.label(ev.x, ev.y, 1.4, `+${ev.v}`, tier === 3 ? "#d8b8ff" : "#ffd84a", 14 + tier * 4, 0.7);
 					this.emit(ev.x, ev.y, 0.7, 3 + tier * 5, tier === 3 ? 0xc89bff : COIN_COLOR[tier], 3 + tier, 0.3 + tier * 0.1, 0.14, 1.2);
 					if (tier >= 2) this.addFx("ring", ev.x, ev.y, 1.2 + tier * 0.4, tier === 3 ? 0xc89bff : 0xffcf3a, 0.35);
 					break;
@@ -657,11 +753,13 @@ export class Renderer {
 
 	draw(game: Game, alpha: number, dt: number, o: DrawOpts) {
 		this.buildTrain(game);
+		this.localId = o.localId;
+		this.party = o.party;
 		const { now } = o;
 		const d = this.dummy;
 		const ip = (a: number, b: number) => lerp(a, b, alpha);
 		const simT = game.t - (1 - alpha) * DT;
-		const trainX = game.trainX - (1 - alpha) * TRAIN.speed * DT;
+		const trainX = game.trainX - (1 - alpha) * game.speed * DT;
 
 		// the train
 		game.cars.forEach((car, i) => {
@@ -682,7 +780,7 @@ export class Renderer {
 		});
 		// locomotive smoke
 		this.smokeT += dt;
-		if (this.smokeT > 0.12) {
+		if (this.smokeT > 0.12 / THROTTLE_SMOKE[game.throttle]) {
 			this.smokeT = 0;
 			this.emit(trainX + 0.6, 0, DECK + 3.1, 1, 0xb9b0a8, 1.2, 1.4, 0.45, 1.6, -1.2);
 		}
@@ -698,7 +796,7 @@ export class Renderer {
 			g.visible = h.alive;
 			const x = ip(h.px, h.x), y = ip(h.py, h.y);
 			const onBoard = game.onTrain(x, y);
-			const moving = Math.hypot(h.x - h.px - (onBoard ? TRAIN.speed * DT : 0), h.y - h.py) > 0.01;
+			const moving = Math.hypot(h.x - h.px - (onBoard ? game.speed * DT : 0), h.y - h.py) > 0.01;
 			g.position.set(x, (onBoard ? DECK : 0) + (moving ? Math.abs(Math.sin(now * 0.018)) * 0.12 : 0), -y);
 			const aimA = h.id === o.localId && o.aim && h.alive ? Math.atan2(o.aim.y - y, o.aim.x - x) : h.aim;
 			g.getObjectByName("rig")!.rotation.y = aimA;
@@ -722,10 +820,24 @@ export class Renderer {
 		const level = game.resist[top] / 0.5;
 		const tint = ADAPT_TINT[top].map((c) => lerp(1, c, Math.min(1, level)));
 
-		const counts: Record<EnemyKind, number> = { skitter: 0, brute: 0, spitter: 0, boomer: 0, brood: 0 };
+		const counts: Record<EnemyKind, number> = { skitter: 0, brute: 0, spitter: 0, boomer: 0, brood: 0, worm: 0 };
+		let wi = 0;
 		for (const e of game.enemies) {
 			const m = this.enemyMesh[e.kind];
 			const i = counts[e.kind];
+			if (e.kind === "worm") {
+				// the body trails behind the head, half buried in the sand
+				for (let k = 1; k <= WORM_SEGS && wi < WORM_SEGS * 4; k++) {
+					const sx = ip(e.px, e.x) - k * 1.55, sy = ip(e.py, e.y) + Math.sin(now * 0.004 - k * 0.7) * 0.5;
+					const r = 1.5 * (1 - k / (WORM_SEGS + 4));
+					d.position.set(sx, 0.35 + Math.sin(now * 0.005 - k * 0.6) * 0.35, -sy);
+					d.rotation.set(0, 0, 0);
+					d.scale.set(r * 1.1, r, r);
+					d.updateMatrix();
+					this.wormMesh.setMatrixAt(wi++, d.matrix);
+				}
+				if (Math.random() < dt * 20) this.emit(ip(e.px, e.x) - Math.random() * 18, (Math.random() - 0.5) * 3, 0.2, 2, 0xd9a86c, 3, 0.6, 0.3, 0.8);
+			}
 			if (i >= ENEMY_CAP[e.kind]) continue;
 			counts[e.kind]++;
 			const x = ip(e.px, e.x), y = ip(e.py, e.y);
@@ -743,6 +855,28 @@ export class Renderer {
 			else this.tmpColor.setRGB(tint[0], tint[1], tint[2]);
 			m.setColorAt(i, this.tmpColor);
 		}
+		this.wormMesh.count = wi;
+		this.wormMesh.instanceMatrix.needsUpdate = true;
+		this.trackDamage(game, ip);
+
+		let ki = 0;
+		for (const c of game.crates) {
+			if (ki >= 40) break;
+			d.position.set(c.x, 0.55 + Math.abs(Math.sin(now * 0.003 + c.id)) * 0.25, -c.y);
+			d.rotation.set(0, now * 0.0012 + c.id, 0);
+			d.scale.set(1, 1, 1);
+			d.updateMatrix();
+			this.crateMesh.setMatrixAt(ki, d.matrix);
+			d.position.set(c.x, 6, -c.y);
+			d.rotation.set(0, 0, 0);
+			d.scale.set(1 + Math.sin(now * 0.006 + c.id) * 0.2, 12, 1 + Math.sin(now * 0.006 + c.id) * 0.2);
+			d.updateMatrix();
+			this.beamMesh.setMatrixAt(ki++, d.matrix);
+		}
+		this.crateMesh.count = this.beamMesh.count = ki;
+		this.crateMesh.instanceMatrix.needsUpdate = true;
+		this.beamMesh.instanceMatrix.needsUpdate = true;
+
 		for (const k of Object.keys(counts) as EnemyKind[]) {
 			const m = this.enemyMesh[k];
 			m.count = counts[k];
@@ -863,7 +997,7 @@ export class Renderer {
 						const a = tw.aim + (Math.random() - 0.5) * 0.9, s = range * (1.6 + Math.random());
 						this.parts.push({
 							x: x + Math.cos(tw.aim) * 1.1, y: DECK + 1.0, z: -Math.sin(tw.aim) * 1.1,
-							vx: Math.cos(a) * s + TRAIN.speed, vy: 0.4 + Math.random(), vz: -Math.sin(a) * s,
+							vx: Math.cos(a) * s + game.speed, vy: 0.4 + Math.random(), vz: -Math.sin(a) * s,
 							life: 0.32, max: 0.32, size: 0.35 + Math.random() * 0.35,
 							r: 1, g: 0.45 + Math.random() * 0.4, b: 0.1, grav: -2,
 						});
@@ -912,6 +1046,67 @@ export class Renderer {
 
 		this.updateScenery(game, this.camTarget.x);
 		this.gl.render(this.scene, this.camera);
+		this.drawLabels(dt);
+	}
+
+	// damage numbers: every enemy's lost health, popped every quarter second
+	private trackDamage(game: Game, ip: (a: number, b: number) => number) {
+		const now = game.t;
+		const live = new Set<number>();
+		for (const e of game.enemies) {
+			live.add(e.id);
+			const s = this.hpSeen.get(e.id);
+			const x = ip(e.px, e.x), y = ip(e.py, e.y);
+			if (!s) { this.hpSeen.set(e.id, { hp: e.hp, acc: 0, at: now, x, y }); continue; }
+			s.acc += Math.max(0, s.hp - e.hp);
+			s.hp = e.hp;
+			s.x = x;
+			s.y = y;
+			if (s.acc >= 1 && now - s.at > 0.25) this.popDamage(s, e.r, now);
+		}
+		for (const [id, s] of this.hpSeen) {
+			if (live.has(id)) continue;
+			if (s.acc >= 1) this.popDamage(s, 1, now);
+			this.hpSeen.delete(id);
+		}
+	}
+
+	private popDamage(s: { acc: number; at: number; x: number; y: number }, r: number, now: number) {
+		if (this.labels.length < 90) this.label(s.x + (Math.random() - 0.5) * 0.6, s.y, 1.2 + r, String(Math.round(s.acc)), "#ffffff", s.acc >= 100 ? 20 : 15, 0.55);
+		s.acc = 0;
+		s.at = now;
+	}
+
+	private label(x: number, y: number, z: number, text: string, color: string, size: number, life: number) {
+		this.labels.push({ x, y, z, text, color, size, life, max: life });
+	}
+
+	private drawLabels(dt: number) {
+		const g = this.ctx2d, cv = this.overlay;
+		g.setTransform(1, 0, 0, 1, 0, 0);
+		g.clearRect(0, 0, cv.width, cv.height);
+		if (!this.labels.length) return;
+		const dpr = cv.width / Math.max(1, cv.clientWidth);
+		g.textAlign = "center";
+		g.textBaseline = "middle";
+		g.lineJoin = "round";
+		const v = new THREE.Vector3();
+		this.labels = this.labels.filter((l) => (l.life -= dt) > 0);
+		for (const l of this.labels) {
+			const t = 1 - l.life / l.max;
+			v.set(l.x, l.z + t * 1.6, -l.y).project(this.camera);
+			if (v.z > 1) continue;
+			const sx = (v.x * 0.5 + 0.5) * cv.width, sy = (-v.y * 0.5 + 0.5) * cv.height;
+			const pop = t < 0.15 ? 0.7 + t * 2 : 1;
+			g.globalAlpha = Math.min(1, l.life / (l.max * 0.4));
+			g.font = `700 ${Math.round(l.size * pop * dpr)}px 'Chakra Petch', system-ui, sans-serif`;
+			g.lineWidth = 4 * dpr;
+			g.strokeStyle = "rgba(30,14,8,0.85)";
+			g.strokeText(l.text, sx, sy);
+			g.fillStyle = l.color;
+			g.fillText(l.text, sx, sy);
+		}
+		g.globalAlpha = 1;
 	}
 
 	private stepParticles(dt: number) {

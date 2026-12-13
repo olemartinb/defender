@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Game, idleInput, type PlayerInput } from "../src/sim/game";
-import { ADAPT, BALLISTA, COMBO, ENEMY, GUN, START_COINS, TOWER, TRAIN, WAVES } from "../src/sim/tuning";
+import { ADAPT, BALLISTA, COMBO, EARLY_BONUS, ENEMY, GUN, HERO, START_COINS, THROTTLE, TOWER, TRAIN, WAVES } from "../src/sim/tuning";
 
 const inputs = (id: string, inp: Partial<PlayerInput> = {}) => new Map([[id, { ...idleInput(), ...inp }]]);
 
@@ -102,7 +102,7 @@ describe("match rules", () => {
 		while (!g.enemies.length) g.step(inputs("p1"));
 		const e = g.enemies[0];
 		h.y = 8;
-		e.x = h.x + 3; e.y = h.y; e.px = e.x; e.py = e.y; e.hp = 1;
+		e.x = h.x + 2; e.y = h.y; e.px = e.x; e.py = e.y; e.hp = 1;
 		const before = h.coins;
 		for (let i = 0; i < 30 && e.alive; i++) g.step(inputs("p1", { ax: e.x, ay: e.y, fire: true }));
 		expect(e.alive).toBe(false);
@@ -298,5 +298,149 @@ describe("coins", () => {
 		expect(dropped.reduce((s, c) => s + c.v, 0)).toBe(ENEMY.brood.coins);
 		expect(dropped.length).toBeLessThanOrEqual(5);
 		expect(Math.min(...dropped.map((c) => c.v))).toBeGreaterThanOrEqual(10);
+	});
+});
+
+// clears the current wave at once, as if the team killed everything
+function clearWave(g: Game) {
+	while (g.phase === "wave") {
+		for (const e of g.enemies) e.hp = 0, e.alive = false;
+		g.enemies.length = 0;
+		g.step(new Map());
+	}
+}
+function startWave(g: Game, id = "p1") {
+	g.step(inputs(id, { cmds: [{ t: "ready" }] }));
+	g.step(inputs(id));
+}
+
+describe("dash, speed lever and calling waves", () => {
+	it("a dash moves fast and can't be hurt", () => {
+		const g = new Game(20);
+		const h = g.addPlayer("p1", "One");
+		h.y = 10;
+		const x0 = h.x;
+		g.step(inputs("p1", { mx: 1, dash: true }));
+		const hp = h.hp;
+		(g as unknown as { hurtHero(h: unknown, d: number): void }).hurtHero(h, 50);
+		expect(h.hp).toBe(hp);
+		for (let i = 0; i < 5; i++) g.step(inputs("p1", { mx: 1 }));
+		expect(h.x - x0).toBeGreaterThan(HERO.dashSpeed * HERO.dashTime * 0.8);
+		expect(h.dashCd).toBeGreaterThan(0);
+	});
+
+	it("the speed lever on the engine changes how fast the train goes", () => {
+		const g = new Game(21);
+		const h = g.addPlayer("p1", "One");
+		h.y = 10;
+		g.step(inputs("p1", { cmds: [{ t: "throttle", level: 2 }] }));
+		expect(g.throttle).toBe(1);
+		h.x = g.trainX + 2; h.y = 0;
+		g.step(inputs("p1", { cmds: [{ t: "throttle", level: 2 }] }));
+		expect(g.throttle).toBe(2);
+		const x0 = g.trainX;
+		g.step(inputs("p1"));
+		expect(g.trainX - x0).toBeCloseTo(TRAIN.speed * THROTTLE[2] / 30, 5);
+	});
+
+	it("the next wave can be called early for a bonus, stacking the swarms", () => {
+		const g = new Game(22);
+		const h = g.addPlayer("p1", "One");
+		startWave(g);
+		g.step(inputs("p1", { cmds: [{ t: "early" }] }));
+		expect(g.wave).toBe(1); // not while the wave is still arriving
+		while (!g.canCallEarly()) g.step(inputs("p1"));
+		const coins = h.coins, alive = g.enemies.length;
+		g.step(inputs("p1", { cmds: [{ t: "early" }] }));
+		expect(g.wave).toBe(2);
+		expect(h.coins).toBeGreaterThanOrEqual(coins + EARLY_BONUS(1));
+		expect(g.enemies.length).toBeGreaterThan(0);
+		expect(g.remaining).toBeGreaterThan(alive);
+		expect(h.offer.length).toBe(3);
+	});
+});
+
+describe("upgrade cards and stats", () => {
+	it("each wave cleared deals three cards; picking one changes your stats", () => {
+		const g = new Game(23);
+		const h = g.addPlayer("p1", "One");
+		startWave(g);
+		clearWave(g);
+		expect(h.offer.length).toBe(3);
+		h.offer = ["power", "rapid", "boots"];
+		const before = g.heroStats(h).dmg;
+		g.step(inputs("p1", { cmds: [{ t: "perk", pick: 0 }] }));
+		expect(h.offer.length).toBe(0);
+		expect(g.heroStats(h).dmg).toBeCloseTo(before * 1.25, 5);
+	});
+
+	it("crits hit harder and are reported", () => {
+		const g = new Game(24);
+		const h = g.addPlayer("p1", "One");
+		h.perks.crit = 3;
+		h.y = 8;
+		startWave(g);
+		while (!g.enemies.length) g.step(inputs("p1"));
+		const e = g.enemies[0];
+		e.hp = e.maxHp = 1e6;
+		let crit = false;
+		for (let i = 0; i < 90 && !crit; i++) {
+			e.x = h.x + 3; e.y = h.y;
+			g.step(inputs("p1", { fire: true, ax: e.x, ay: e.y }));
+			crit = g.events.some((ev) => ev.t === "crit");
+		}
+		expect(crit).toBe(true);
+	});
+});
+
+describe("crates, wagons, bosses", () => {
+	it("walking into a crate opens it", () => {
+		const g = new Game(25);
+		const h = g.addPlayer("p1", "One");
+		while (!g.crates.length) g.step(inputs("p1"));
+		const c = g.crates[0];
+		h.x = c.x; h.y = c.y;
+		g.step(inputs("p1"));
+		expect(g.crates.includes(c)).toBe(false);
+		expect(g.events.some((ev) => ev.t === "crate")).toBe(true);
+	});
+
+	it("taking a Depot couples a new wagon with pads", () => {
+		const g = new Game(26);
+		g.addPlayer("p1", "One");
+		for (let w = 0; w < 2; w++) { startWave(g); clearWave(g); }
+		const depot = g.routeOptions.findIndex((r) => r.wagon);
+		expect(depot).toBeGreaterThanOrEqual(0);
+		const cars = g.cars.length, pads = g.pads.length;
+		g.step(inputs("p1", { cmds: [{ t: "route", pick: depot }, { t: "ready" }] }));
+		g.step(inputs("p1"));
+		expect(g.cars.length).toBe(cars + 1);
+		expect(g.pads.length).toBeGreaterThan(pads);
+		expect(g.towers.length).toBe(g.pads.length);
+	});
+
+	it("the Sandworm comes from behind and bites the last wagon", () => {
+		const g = new Game(27);
+		g.addPlayer("p1", "One");
+		g.wave = 6;
+		startWave(g);
+		let worm = g.enemies.find((e) => e.kind === "worm");
+		for (let i = 0; i < 30 * 20 && !worm; i++) { g.step(inputs("p1")); worm = g.enemies.find((e) => e.kind === "worm"); }
+		expect(worm).toBeTruthy();
+		const last = g.cars[g.cars.length - 1];
+		expect(worm!.x).toBeLessThan(g.trainX + last.off);
+		const hp = last.hp;
+		for (let i = 0; i < 30 * 40 && last.hp === hp; i++) g.step(inputs("p1"));
+		expect(last.hp).toBeLessThan(hp);
+	});
+
+	it("the train is fully restored after a boss wave", () => {
+		const g = new Game(28);
+		g.addPlayer("p1", "One");
+		g.wave = 4;
+		startWave(g);
+		g.cars[1].hp = 0; g.cars[1].alive = false; g.loco.hp = 100;
+		clearWave(g);
+		expect(g.cars.every((c) => c.alive && c.hp === c.maxHp)).toBe(true);
 	});
 });

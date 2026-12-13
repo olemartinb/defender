@@ -15,6 +15,7 @@ export interface Pad {
 	aim: boolean;
 	grenade: boolean;
 	ult: boolean;
+	dash: boolean;
 	cmds: Command[];
 	start: boolean;
 }
@@ -71,6 +72,7 @@ export class PartyHost {
 			pad.mx = clamp(msg.mx); pad.my = clamp(msg.my); pad.dx = clamp(msg.dx); pad.dy = clamp(msg.dy); pad.aim = !!msg.aim;
 		} else if (msg.t === "g") pad.grenade = true;
 		else if (msg.t === "u") pad.ult = true;
+		else if (msg.t === "d") pad.dash = true;
 		else if (msg.t === "c" && msg.c && typeof msg.c === "object" && pad.cmds.length < 8) pad.cmds.push(msg.c);
 		else if (msg.t === "start") pad.start = true;
 	}
@@ -79,7 +81,7 @@ export class PartyHost {
 		name = (name || "Player").replace(/[^\p{L}\p{N} _.-]/gu, "").slice(0, 12) || "Player";
 		const pad = this.pads.get(id);
 		if (pad) { pad.connected = true; pad.name = name; }
-		else this.pads.set(id, { id, name, connected: true, goneAt: 0, mx: 0, my: 0, dx: 0, dy: 0, aim: false, grenade: false, ult: false, cmds: [], start: false });
+		else this.pads.set(id, { id, name, connected: true, goneAt: 0, mx: 0, my: 0, dx: 0, dy: 0, aim: false, grenade: false, ult: false, dash: false, cmds: [], start: false });
 		this.onChange();
 	}
 

@@ -163,6 +163,15 @@ const press = (id: string, fn: () => void) => $(id).addEventListener("pointerdow
 press("gren", () => send({ t: "g" }));
 press("ult", () => send({ t: "u" }));
 press("gunBtn", () => send({ t: "c", c: { t: "gun" } }));
+press("dashBtn", () => send({ t: "d" }));
+press("earlyBtn", () => send({ t: "c", c: { t: "early" } }));
+$("cards").addEventListener("pointerdown", (e) => {
+	const b = (e.target as HTMLElement).closest("button");
+	if (!b) return;
+	e.preventDefault();
+	navigator.vibrate?.(25);
+	send({ t: "c", c: { t: "perk", pick: Number(b.dataset.pick) } });
+});
 for (const id of ["ctx", "routes"]) {
 	$(id).addEventListener("pointerdown", (e) => {
 		const b = (e.target as HTMLElement).closest("button");
@@ -191,6 +200,31 @@ function show(s: PadStatus) {
 	(g.firstElementChild as HTMLElement).style.height = `${s.g * 100}%`;
 	u.className = `btn skill${s.u >= 1 ? " ready" : ""}`;
 	(u.firstElementChild as HTMLElement).style.height = `${(1 - s.u) * 100}%`;
+	const db = $("dashBtn");
+	db.className = `btn skill${s.d <= 0 ? " ready" : ""}`;
+	(db.firstElementChild as HTMLElement).style.height = `${Math.max(0, s.d) * 100}%`;
+	$("stats").textContent = s.stats;
+	const eb = $("earlyBtn");
+	eb.hidden = !s.early;
+	if (s.early) eb.textContent = `Call wave ${s.early.next} now · +${s.early.bonus}`;
+	const cardSig = s.cards.map((c) => c.name).join("|");
+	if ($("cards").dataset.sig !== cardSig) {
+		const box = $("cards");
+		box.dataset.sig = cardSig;
+		box.innerHTML = "";
+		s.cards.forEach((c, i) => {
+			const b = document.createElement("button");
+			b.className = "btn card";
+			b.dataset.pick = String(i);
+			const n = document.createElement("b");
+			n.textContent = `${c.name}${c.level ? ` ${c.level}` : ""}`;
+			const t = document.createElement("small");
+			t.textContent = c.text;
+			b.append(n, document.createElement("br"), t);
+			box.append(b);
+		});
+		if (s.cards.length) navigator.vibrate?.([30, 40, 30]);
+	}
 	const gb = $("gunBtn");
 	gb.className = `btn skill${s.gunNext?.ok ? " ready" : ""}`;
 	$("gunName").textContent = s.gunNext ? "Upgrade gun" : s.gun;

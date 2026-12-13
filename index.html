@@ -29,6 +29,16 @@ button{font:inherit;color:inherit;cursor:pointer}
 #trainBar i{display:block;width:100%;background:linear-gradient(0deg,#36c9ff,#7fffe1)}
 #trainBar i.low{background:#ffb13a}#trainBar i.dead{background:#ff4b4b;height:100%!important;opacity:.35}
 #dist{display:block;color:var(--dim);font-size:12px;margin-top:4px}
+.speed{display:block;font-size:12px;font-weight:700}.speed.s0{color:#8fd0ff}.speed.s1{color:var(--dim)}.speed.s2{color:#ff9a5a}
+#stats{display:block;font-size:11px;color:var(--dim);margin-top:4px;white-space:nowrap}
+#cards{top:50%;right:14px;transform:translateY(-50%);display:none;flex-direction:column;gap:8px;pointer-events:auto;width:min(260px,40vw)}
+#cards p{margin:0;text-align:center;font-weight:700;color:var(--gold);text-shadow:0 2px 8px #000}
+#cards button{background:linear-gradient(160deg,rgba(70,40,20,.92),rgba(28,18,13,.92));border:2px solid var(--gold);border-radius:14px;padding:10px 12px;text-align:left;box-shadow:0 0 18px #ffcf3a44}
+#cards button:hover{transform:translateX(-4px)}
+#cards b{display:block;color:#ffe3bd;font-size:16px}#cards span{color:var(--dim);font-size:13px}
+#early{bottom:max(14px,env(safe-area-inset-bottom));right:14px;display:none;pointer-events:auto;background:#ff6a2b;color:#1c120d;border:0;border-radius:12px;padding:10px 14px;font-weight:700;box-shadow:0 4px 0 #a63b12}
+body.touch #early{bottom:auto;top:calc(max(10px,env(safe-area-inset-top)) + 64px);right:12px}
+body.touch #cards{top:auto;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 160px);right:auto;left:50%;transform:translateX(-50%);width:min(92vw,420px)}
 #adapt{display:none;color:#ffb0a0;font-size:12px;margin-top:2px;max-width:min(260px,44vw)}
 #warn{top:46%;left:50%;transform:translateX(-50%);background:#ff4b4b;color:#fff;border-radius:12px;padding:8px 14px;font-weight:700;display:none;animation:blink .6s infinite alternate}
 @keyframes blink{to{opacity:.55}}
@@ -119,18 +129,21 @@ body.touch #toast{bottom:auto;top:40%}
 <div id="view"></div>
 
 <div id="top" class="hud">
-  <div class="card" id="wave"><b id="waveText">All aboard</b><small id="waveSub">Build towers on the wagons</small><div id="trainBar" title="Engine and wagons"></div><small id="dist"></small><small id="adapt"></small></div>
+  <div class="card" id="wave"><b id="waveText">All aboard</b><small id="waveSub">Build towers on the wagons</small><div id="trainBar" title="Engine and wagons"></div><small id="dist"></small><small id="speedText" class="speed s1">Speed: Normal</small><small id="adapt"></small></div>
   <div id="right"><div class="card" id="coins">0</div><button class="icon" id="muteBtn" aria-label="Sound on or off">♪</button><button class="icon" id="pauseBtn" aria-label="Pause">❚❚</button></div>
 </div>
-<div id="boss" class="hud card"><b>Broodmother</b><div class="bar"><i></i></div></div>
+<div id="boss" class="hud card"><b id="bossName">Broodmother</b><div class="bar"><i></i></div></div>
 <div id="team" class="hud"></div>
 <div id="vote" class="hud"></div>
+<div id="cards" class="hud"></div>
+<button id="early" class="hud"></button>
 <div id="warn" class="hud">The train is leaving! Run right!</div>
 <div id="banner" class="hud"></div>
 <div id="toast" class="hud"></div>
 <div id="build" class="hud"></div>
 <div id="bottom" class="hud">
-  <div class="card" id="me"><small id="meText">Trooper</small><div class="bar"><i></i></div></div>
+  <div class="card" id="me"><small id="meText">Trooper</small><div class="bar"><i></i></div><small id="stats"></small></div>
+  <button class="skill" id="skillD" aria-label="Dash"><i></i><span><b>⇧</b>Dash</span></button>
   <button class="skill" id="skillQ" aria-label="Grenade"><i></i><span><b>Q</b>Grenade</span></button>
   <button class="skill" id="skillE" aria-label="Orbital strike"><i></i><span><b>E</b>Strike</span></button>
   <button class="skill gun" id="skillF" aria-label="Upgrade gun"><i></i><span><b>F</b>Gun <em id="skillFName">50</em></span></button>
@@ -148,7 +161,7 @@ body.touch #toast{bottom:auto;top:40%}
       <div><b>Adapt</b>The Swarm hardens against whatever hurt it most. Vote for routes at junctions, and fire two strikes together.</div>
     </div>
     <button class="go" id="playBtn">Play solo</button><button class="go" id="partyBtn" style="margin-left:12px;background:#36c9ff;box-shadow:0 6px 0 #1b7fa6,0 0 30px #36c9ff66">Party · phones as controllers</button>
-    <div class="keys" id="keysHelp"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>F</kbd> upgrade gun · <kbd>1</kbd>–<kbd>4</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Z</kbd><kbd>C</kbd> vote route · <kbd>Enter</kbd> ready · <kbd>P</kbd> pause</div>
+    <div class="keys" id="keysHelp"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>F</kbd> upgrade gun · <kbd>1</kbd>–<kbd>4</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Shift</kbd> dash · <kbd>7</kbd><kbd>8</kbd><kbd>9</kbd> pick upgrade · <kbd>T</kbd> speed (on the engine) · <kbd>N</kbd> call next wave · <kbd>Z</kbd><kbd>C</kbd> vote route · <kbd>Enter</kbd> ready · <kbd>P</kbd> pause</div>
     <p class="small">Prototype · Party: open this on a TV or laptop, everyone joins with their phone</p>
   </div>
 </div>

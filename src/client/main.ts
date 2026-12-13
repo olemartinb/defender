@@ -3,10 +3,10 @@
 // Either way the whole match runs here at a fixed 30 steps a second.
 import qrcode from "qrcode-generator";
 import { Game, idleInput, type Command, type GameEvent, type Hero, type PlayerInput } from "../sim/game";
-import { DAMAGE_KINDS, DT, GUN, HERO, JOURNEY_M, WAVES } from "../sim/tuning";
+import { DAMAGE_KINDS, DT, GUN, HERO, JOURNEY_M, THROTTLE_NAME, WAGON_INFO, WAVES } from "../sim/tuning";
 import { trainSpan } from "../sim/train";
 import { Sfx } from "./audio";
-import { contextButtons, gunOffer, type PadStatus } from "./context";
+import { cards, contextButtons, earlyOffer, gunOffer, statLine, type PadStatus } from "./context";
 import { Input } from "./input";
 import { PartyHost } from "./party";
 import { HERO_COLORS, Renderer } from "./render";
@@ -71,6 +71,8 @@ input.onKey = (k) => {
 	const b = contextButtons(game, h).find((b) => b.key.toLowerCase() === k);
 	if (b) command(b.cmd);
 	else if (k === "f") command({ t: "gun" });
+	else if (k === "n") command({ t: "early" });
+	else if ((k === "7" || k === "8" || k === "9") && h.offer.length) command({ t: "perk", pick: +k - 7 });
 	else if (k === "enter") command({ t: "ready" });
 	else if (k === "z" || k === "c") vote(k === "z" ? 0 : 1);
 };
@@ -106,6 +108,15 @@ $("vote").addEventListener("pointerdown", (e) => {
 const tap = (id: string, fn: () => void) => $(id).addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); fn(); });
 tap("skillQ", () => input.pressAbility());
 tap("skillE", () => input.pressUlt());
+tap("skillD", () => input.pressDash());
+tap("early", () => { joinLocal(); command({ t: "early" }); });
+$("cards").addEventListener("pointerdown", (e) => {
+	const b = (e.target as HTMLElement).closest("button");
+	if (!b) return;
+	e.preventDefault();
+	e.stopPropagation();
+	command({ t: "perk", pick: Number(b.dataset.pick) });
+});
 tap("skillF", () => { if (running) command({ t: "gun" }); });
 tap("muteBtn", () => toggleMute());
 tap("pauseBtn", () => { if (running) setPaused(!paused); });
@@ -211,7 +222,7 @@ function padInput(id: string): PlayerInput {
 		party!.forget(id);
 		return idleInput();
 	}
-	const inp: PlayerInput = { mx: p.mx, my: p.my, ax: h.x + Math.cos(h.aim) * 8, ay: h.y + Math.sin(h.aim) * 8, fire: false, ability: p.grenade, ult: p.ult, cmds: p.cmds };
+	const inp: PlayerInput = { mx: p.mx, my: p.my, ax: h.x + Math.cos(h.aim) * 8, ay: h.y + Math.sin(h.aim) * 8, fire: false, ability: p.grenade, ult: p.ult, dash: p.dash, cmds: p.cmds };
 	if (p.aim && Math.hypot(p.dx, p.dy) > 0.25) {
 		inp.ax = h.x + p.dx * 12;
 		inp.ay = h.y + p.dy * 12;
@@ -220,9 +231,15 @@ function padInput(id: string): PlayerInput {
 		const t = autoTarget(h);
 		if (t) { inp.ax = t.x; inp.ay = t.y; inp.fire = true; }
 	}
-	p.grenade = p.ult = false;
+	p.grenade = p.ult = p.dash = false;
 	p.cmds = [];
 	return inp;
+}
+
+// a heartbeat of stillness on the biggest hits
+let frozenUntil = 0;
+function hitStop(ms: number) {
+	frozenUntil = performance.now() + ms;
 }
 
 let lastStatus = 0;
@@ -240,7 +257,8 @@ function sendStatus(now: number) {
 		const st: PadStatus = {
 			t: "s", slot: h.slot, name: h.name, lobby, coins: h.coins, hp: h.hp / HERO.hp, alive: h.alive,
 			back: Math.max(0, Math.ceil(h.respawnAt - game.t)), phase: game.phase, wave: game.wave, timer: Math.ceil(game.timer), ready: h.ready,
-			g: h.grenadeCd / HERO.grenadeCd, u: h.ult, gun: GUN[h.gun].name, gunNext: running ? gunOffer(h) : null,
+			g: h.grenadeCd / HERO.grenadeCd, u: h.ult, gun: GUN[h.gun].name, gunNext: running ? gunOffer(game, h) : null,
+			d: h.dashCd / game.heroStats(h).dashCd, cards: cards(h), early: running ? earlyOffer(game) : null, stats: statLine(game, h),
 			btns: running ? contextButtons(game, h).map((b) => ({ label: b.label, sub: b.sub, cost: b.cost, ok: b.cost === undefined || h.coins >= b.cost, cmd: b.cmd, cls: b.cls })) : [],
 			routes: running && game.phase === "build" ? game.routeOptions.map((r, i) => ({ name: r.name, blurb: r.blurb, votes: game.heroes.filter((x) => x.vote === i).length })) : [],
 			vote: h.vote,
@@ -285,11 +303,15 @@ function onEvents(events: GameEvent[]) {
 		switch (ev.t) {
 			case "shot": sfx.shot(); break;
 			case "tracer": sfx.tower(); break;
-			case "death": sfx.death(); break;
+			case "death":
+				sfx.death();
+				if (ev.kind === "brood" || ev.kind === "worm") { hitStop(260); banner(ev.kind === "worm" ? "Sandworm down!" : "Broodmother down!", "", 1600); }
+				break;
 			case "boom": sfx.boom(ev.big); break;
 			case "steam": sfx.pulse(); break;
 			case "twin":
 				sfx.boom(true);
+				hitStop(140);
 				banner("TWIN STRIKE!", "Two strikes at once tear the ground open", 1600);
 				break;
 			case "coin": if (ev.hero === localId || party) sfx.coin(ev.v); break;
@@ -309,10 +331,40 @@ function onEvents(events: GameEvent[]) {
 				banner(`${ev.name.toUpperCase()}!`, `${heroName(ev.id)} +${ev.coins} coins`, 1400);
 				party?.send(ev.id, { t: "buzz", ms: 120, text: `${ev.name}! +${ev.coins}` });
 				break;
-			case "wave":
+			case "wave": {
 				sfx.wave(ev.boss);
-				banner(`Wave ${ev.n}`, ev.boss ? "The Broodmother is coming. Towers barely scratch her" : ev.n === 1 ? "Here they come" : `${game.route.name} · ${WAVES - ev.n + 1} to go`, 2200);
+				const boss = ev.n === 7 ? "The Sandworm is coming up the track from behind! Shoot it, or pull the lever to Fast"
+					: ev.n === 10 ? "The Broodmother AND the Sandworm. Everything you've got"
+					: "The Broodmother is coming. Towers barely scratch her";
+				banner(`Wave ${ev.n}`, ev.boss ? boss : ev.n === 1 ? "Here they come" : `${game.route.name} · ${WAVES - ev.n + 1} to go`, ev.boss ? 3200 : 2200);
 				break;
+			}
+			case "early":
+				sfx.wave(false);
+				banner(`Wave ${ev.n} called early!`, `${heroName(ev.by)} brought it on · +${ev.bonus} coins each`, 2000);
+				break;
+			case "crate":
+				sfx.coin(12);
+				if (ev.hero !== localId) party?.send(ev.hero, { t: "buzz", ms: 60, text: { coins: "Crate: coins!", gun: "Crate: gun upgrade!", strike: "Crate: strike ready!", repair: "Crate: train repaired!" }[ev.loot] });
+				break;
+			case "perk":
+				sfx.build();
+				if (ev.id !== localId) toast(`${heroName(ev.id)} took ${ev.name}`);
+				break;
+			case "restored":
+				sfx.cleared();
+				setTimeout(() => banner("Train restored", "The crew patched up every car after the boss", 2200), 2300);
+				hitStop(220);
+				break;
+			case "wagon": {
+				const car = game.cars[ev.id];
+				if (car.type !== "flat") banner(WAGON_INFO[car.type].name, `Coupled on at the back: ${WAGON_INFO[car.type].text}`, 2400);
+				break;
+			}
+			case "throttle":
+				toast(`${heroName(ev.by)} set the speed to ${THROTTLE_NAME[ev.level]}`);
+				break;
+			case "dash": break;
 			case "cleared":
 				sfx.cleared();
 				banner("Wave cleared", `+${ev.bonus} coins · a junction is coming: vote for a route`, 2400);
@@ -416,6 +468,11 @@ function updateHud() {
 		set(`car${i}`, "height", pct(Math.max(0, c.hp) / c.maxHp));
 		set(`car${i}`, "class", !c.alive ? "dead" : c.hp < c.maxHp * 0.35 ? "low" : "");
 	});
+	set("speedText", "text", `Speed: ${THROTTLE_NAME[game.throttle]}`);
+	set("speedText", "class", `speed s${game.throttle}`);
+	const early = running ? earlyOffer(game) : null;
+	set("early", "display", early ? "block" : "none");
+	if (early) set("early", "text", `${input.touch ? "" : "[N] "}Call wave ${early.next} now · +${early.bonus} coins`);
 	set("dist", "text", JOURNEY_M - game.trainX > 0 ? `${Math.round(JOURNEY_M - game.trainX)} m to Haven` : "Haven in sight");
 	const res = DAMAGE_KINDS.filter((k) => game.resist[k] > 0.01).map((k) => `${RESIST_NAME[k]} −${Math.round(game.resist[k] * 100)}%`).join(" · ");
 	set("adapt", "text", res ? `Swarm resists ${res}` : "");
@@ -429,7 +486,10 @@ function updateHud() {
 		set("skillQ", "class", h.grenadeCd <= 0 ? "skill ready" : "skill");
 		set("skillEFill", "height", pct(1 - h.ult));
 		set("skillE", "class", h.ult >= 1 ? "skill ready" : "skill");
-		const offer = gunOffer(h);
+		const offer = gunOffer(game, h);
+		set("skillDFill", "height", pct(h.dashCd / game.heroStats(h).dashCd));
+		set("skillD", "class", h.dashCd <= 0 ? "skill ready" : "skill");
+		set("stats", "text", statLine(game, h));
 		set("skillFName", "text", offer ? `${offer.cost}` : "MAX");
 		set("skillF", "class", offer?.ok ? "skill ready gun" : "skill gun");
 		set("skillF", "title", offer ? `Upgrade to ${offer.name} for ${offer.cost} coins` : `${GUN[h.gun].name} (max)`);
@@ -438,12 +498,15 @@ function updateHud() {
 	} else set("warn", "display", "none");
 
 	let bhp = 0, bmax = 0;
-	for (const e of game.enemies) if (e.kind === "brood") { bhp += e.hp; bmax += e.maxHp; }
+	const bosses = new Set<string>();
+	for (const e of game.enemies) if (e.kind === "brood" || e.kind === "worm") { bhp += e.hp; bmax += e.maxHp; bosses.add(e.kind === "worm" ? "Sandworm" : "Broodmother"); }
 	set("boss", "display", bmax > 0 ? "block" : "none");
+	set("bossName", "text", [...bosses].join(" & "));
 	if (bmax > 0) set("bossFill", "width", pct(bhp / bmax));
 
 	updateTeam();
 	updateVote();
+	updateCards();
 	updateBuildPanel();
 }
 
@@ -512,6 +575,31 @@ function updateVote() {
 	}
 }
 
+function updateCards() {
+	const h = me();
+	const list = h && running ? cards(h) : [];
+	const sig = list.map((c) => c.name).join("|");
+	if (hudCache.get("cards") === sig) return;
+	hudCache.set("cards", sig);
+	const el = $("cards");
+	el.style.display = list.length ? "flex" : "none";
+	el.innerHTML = "";
+	if (!list.length) return;
+	const title = document.createElement("p");
+	title.textContent = "Pick an upgrade";
+	el.append(title);
+	list.forEach((c, i) => {
+		const b = document.createElement("button");
+		b.dataset.pick = String(i);
+		const n = document.createElement("b");
+		n.textContent = `${input.touch ? "" : `[${7 + i}] `}${c.name}${c.level ? ` ${c.level}` : ""}`;
+		const t = document.createElement("span");
+		t.textContent = c.text;
+		b.append(n, t);
+		el.append(b);
+	});
+}
+
 function updateBuildPanel() {
 	const h = me();
 	const btns = running && h ? contextButtons(game, h) : [];
@@ -541,6 +629,7 @@ function updateBuildPanel() {
 $("me").querySelector(".bar i")!.id = "meFill";
 $("skillQ").querySelector("i")!.id = "skillQFill";
 $("skillE").querySelector("i")!.id = "skillEFill";
+$("skillD").querySelector("i")!.id = "skillDFill";
 $("boss").querySelector(".bar i")!.id = "bossFill";
 
 newGame();
@@ -557,7 +646,7 @@ function frame(now: number) {
 	last = now;
 	const mouseWorld = input.mouse.seen && !input.touch ? renderer.screenToWorld(input.mouse.x, input.mouse.y) : null;
 	if (party && running && !localId && (input.mouse.down || MOVE_KEYS.some((k) => input.keys.has(k)))) joinLocal();
-	if (running && !paused) {
+	if (running && !paused && now >= frozenUntil) {
 		acc += dt;
 		let steps = 0;
 		while (acc >= DT && steps < 5) {

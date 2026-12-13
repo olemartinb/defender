@@ -19,6 +19,7 @@ export class Input {
 	touch = false;
 	private abilityLatch = false;
 	private ultLatch = false;
+	private dashLatch = false;
 	private cmds: Command[] = [];
 	private left: Stick | null = null;
 	private right: Stick | null = null;
@@ -31,6 +32,7 @@ export class Input {
 			this.keys.add(k);
 			if (k === "q") this.abilityLatch = true;
 			if (k === "e") this.ultLatch = true;
+			if (k === "shift") this.dashLatch = true;
 			if ([" ", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) e.preventDefault();
 			this.onKey(k);
 		});
@@ -116,6 +118,7 @@ export class Input {
 
 	pressAbility() { this.abilityLatch = true; }
 	pressUlt() { this.ultLatch = true; }
+	pressDash() { this.dashLatch = true; }
 	push(c: Command) { this.cmds.push(c); }
 
 	// one input for the next game step; presses are kept until a step takes them
@@ -148,6 +151,7 @@ export class Input {
 			if (pad.buttons[7]?.pressed) fire = true;
 			if (pad.buttons[4]?.pressed || pad.buttons[2]?.pressed) this.abilityLatch = true;
 			if (pad.buttons[5]?.pressed || pad.buttons[3]?.pressed) this.ultLatch = true;
+			if (pad.buttons[1]?.pressed || pad.buttons[6]?.pressed) this.dashLatch = true;
 		}
 
 		if (this.touch) {
@@ -163,9 +167,10 @@ export class Input {
 			}
 		}
 
-		const out: PlayerInput = { mx, my, ax, ay, fire, ability: this.abilityLatch, ult: this.ultLatch, cmds: this.cmds };
+		const out: PlayerInput = { mx, my, ax, ay, fire, ability: this.abilityLatch, ult: this.ultLatch, dash: this.dashLatch, cmds: this.cmds };
 		this.abilityLatch = false;
 		this.ultLatch = false;
+		this.dashLatch = false;
 		this.cmds = [];
 		return out;
 	}
