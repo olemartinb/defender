@@ -1,0 +1,12 @@
+// One Worker serves the whole game at defender.olemart.in: worker/index.js answers with
+// the built files packed in by scripts/embed.mjs. The multiplayer server (a Durable Object
+// per match) will be added to this same Worker.
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "defender",
+	"account_id": "2d23111d9e4ae8b5fac821efbfe9a98d",
+	"main": "worker/index.js",
+	"compatibility_date": "2026-12-01",
+	"workers_dev": false,
+	"routes": [{ "pattern": "defender.olemart.in", "custom_domain": true }]
+}

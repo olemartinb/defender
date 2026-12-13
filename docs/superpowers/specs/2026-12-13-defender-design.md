@@ -136,7 +136,7 @@ Each hero has a main weapon, an ability on a cooldown, and an **ultimate** that 
 
 | | Option | Trade-off |
 |---|---|---|
-| **A, chosen** | **Cloudflare Durable Objects**: one small server per match, started near the first player. | Nothing to run or patch, it costs almost nothing while nobody plays, and it scales on its own. You already have a Cloudflare account and domain (nothing is reused from flying-game). Its limits suit a 20-ticks-a-second simulation; this needs proving early under load (§7). |
+| **A, chosen** | **Cloudflare Durable Objects**: one small server per match, started near the first player. | Nothing to run or patch, it costs almost nothing while nobody plays, and it scales on its own. You already have a Cloudflare account and domain (nothing is reused from flying-game). Its limits suit a 30-ticks-a-second simulation; this needs proving early under load (§7). |
 | B | **A Node server on a rented machine**, with or without the Colyseus game-server framework. | Very conventional, with no platform limits. But it costs a fixed monthly fee, runs in one region so faraway players get lag, and someone has to look after it. |
 
 **Keeping the choice open:** the match code doesn't depend on where it runs (§6). A Node adapter exists anyway for tests, which makes option B a real fallback if Durable Objects disappoint.
@@ -155,7 +155,7 @@ Each hero has a main weapon, an ability on a cooldown, and an **ultimate** that 
   - **`shared/`:** the match simulation, tuning file and message formats.
   - **`client/`:** the game in the browser, built with Vite and Three.js.
   - **`server/`:** the Cloudflare Worker and Durable Object, plus a Node adapter.
-- **The simulation stands alone.** Given a seed and each tick's player inputs, it advances the match at a fixed **20 ticks a second**. It never touches the page, the network or the clock. The same code runs in three places:
+- **The simulation stands alone.** Given a seed and each tick's player inputs, it advances the match at a fixed **30 ticks a second**. It never touches the page, the network or the clock. The same code runs in three places:
   1. A Durable Object, for online matches.
   2. A Web Worker in the browser, for solo play. Solo needs no server, works offline and costs nothing. It sends the same messages as online play, so the client has a single code path.
   3. Node, for tests and simulated load.

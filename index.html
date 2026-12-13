@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Defender</title>
+<meta name="claude:search" content="A co-op style tower defense and horde defense game prototype played in the browser. You steer a hero inside a desert outpost, shoot swarms of bug-like creatures, grab the coins they drop and build towers on glowing pads to protect the Core. Angled 3D top-down view with walls, gates, waves and a boss.">
+<meta name="theme-color" content="#1c120d">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#fff7ea;--dim:#e9cfae;--panel:rgba(28,18,13,.78);--edge:rgba(255,214,160,.22);--accent:#ff6a2b;--team:#36c9ff;--gold:#ffcf3a;--bad:#ff4b4b;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#1c120d;color:var(--ink);font:16px/1.4 "Chakra Petch",system-ui,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+#view{position:fixed;inset:0}
+#view canvas{display:block;width:100%;height:100%}
+.hud{position:fixed;pointer-events:none;z-index:2}
+button{font:inherit;color:inherit;cursor:pointer}
+#top{top:max(10px,env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:8px 12px;backdrop-filter:blur(4px)}
+#wave b{font-size:20px;letter-spacing:.02em}
+#wave small{display:block;color:var(--dim);font-size:14px}
+.bar{height:8px;background:rgba(255,255,255,.12);border-radius:4px;overflow:hidden;margin-top:6px;width:min(220px,38vw)}
+.bar i{display:block;height:100%;width:100%;background:var(--team);transition:width .15s}
+#coreBar i{background:linear-gradient(90deg,#36c9ff,#7fffe1)}
+#right{display:flex;gap:8px;align-items:center;pointer-events:auto}
+#coins{font-size:24px;font-weight:700;color:var(--gold);display:flex;align-items:center;gap:8px}
+#coins::before{content:"";width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff2a8,#ffcf3a 45%,#c08a00);box-shadow:0 0 10px #ffcf3a88}
+.icon{width:44px;height:44px;border-radius:12px;background:var(--panel);border:1px solid var(--edge);display:grid;place-items:center;font-size:18px}
+#boss{top:84px;left:50%;transform:translateX(-50%);text-align:center;display:none}
+#boss .bar{width:min(360px,70vw)}#boss .bar i{background:linear-gradient(90deg,#ff3f9a,#b13bff)}
+#banner{top:28%;left:0;right:0;text-align:center;font-size:clamp(28px,6vw,52px);font-weight:700;line-height:1.05;text-shadow:0 4px 24px #000a;opacity:0;transition:opacity .3s}
+#banner small{display:block;font-size:.4em;font-weight:500;color:var(--dim);margin-top:6px}
+#toast{bottom:150px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:6px 12px;opacity:0;transition:opacity .2s;font-size:15px}
+#bottom{left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:10px;align-items:flex-end}
+#me{min-width:200px}
+#me .bar{width:100%}#me .bar i{background:linear-gradient(90deg,#5cff8f,#b8ff5c)}
+#me small{color:var(--dim);font-size:13px}
+.skill{width:58px;height:58px;border-radius:14px;background:var(--panel);border:1px solid var(--edge);position:relative;display:grid;place-items:center;font-weight:700;overflow:hidden;pointer-events:auto}
+.skill span{position:relative;z-index:1;text-align:center;font-size:12px;line-height:1.1}
+.skill span b{display:block;font-size:17px}
+.skill i{position:absolute;left:0;right:0;bottom:0;background:rgba(255,106,43,.35)}
+.skill.ready{border-color:var(--accent);box-shadow:0 0 14px #ff6a2b66}
+#build{bottom:104px;left:50%;transform:translateX(-50%);display:none;gap:8px;pointer-events:auto}
+#build button{background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:8px 12px;min-height:48px;text-align:left;font-size:15px}
+#build button b{display:block}
+#build button em{font-style:normal;color:var(--gold)}
+#build button:disabled{opacity:.45}
+#build button:not(:disabled):hover{border-color:var(--accent)}
+#build .t-blaster b{color:#7cc8ff}#build .t-flamer b{color:#ffa060}#build .t-frost b{color:#a8f4ff}
+.overlay{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 30%,rgba(60,30,15,.55),rgba(14,8,5,.92))}
+.overlay[hidden]{display:none}
+.box{max-width:640px;width:100%;text-align:center}
+.box h1{font-size:clamp(44px,10vw,84px);line-height:1;margin:0;letter-spacing:.04em;color:#ffe3bd;text-shadow:0 0 30px #ff6a2b88,0 6px 0 #7a2c10}
+.box h2{font-size:clamp(30px,6vw,46px);margin:0 0 6px}
+.box p{color:var(--dim);margin:10px auto;max-width:52ch}
+.go{margin-top:18px;background:var(--accent);border:0;border-radius:14px;padding:14px 36px;font-size:22px;font-weight:700;color:#1c120d;box-shadow:0 6px 0 #a63b12,0 0 30px #ff6a2b66}
+.go:active{transform:translateY(3px);box-shadow:0 3px 0 #a63b12}
+.rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:20px 0 6px;text-align:left}
+.rules div{background:rgba(255,255,255,.05);border:1px solid var(--edge);border-radius:12px;padding:10px 12px;font-size:14px;color:var(--dim)}
+.rules b{display:block;color:var(--ink);font-size:16px;margin-bottom:2px}
+.keys{font-size:13px;color:var(--dim);margin-top:14px}
+.keys kbd{font:inherit;border:1px solid var(--edge);border-radius:5px;padding:0 5px;color:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
+.stats div{background:rgba(255,255,255,.05);border-radius:12px;padding:10px}
+.stats b{display:block;font-size:26px;color:var(--gold)}
+.stats span{font-size:13px;color:var(--dim)}
+.small{font-size:13px;color:var(--dim);margin-top:16px}
+.stick{position:fixed;bottom:max(24px,env(safe-area-inset-bottom));width:130px;height:130px;border-radius:50%;border:2px solid rgba(255,255,255,.18);background:rgba(0,0,0,.18);z-index:3;display:none;pointer-events:none}
+.stick i{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px;border-radius:50%;background:rgba(255,255,255,.28)}
+#stickL{left:24px}#stickR{right:24px}
+body.touch .stick{display:block}
+body.touch #bottom{left:auto;right:30px;transform:none;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 150px);flex-direction:column;align-items:flex-end}
+body.touch #me{position:fixed;left:12px;top:calc(max(10px,env(safe-area-inset-top)) + 84px);min-width:0;width:min(220px,44vw);padding:6px 10px}
+body.touch #boss{top:calc(max(10px,env(safe-area-inset-top)) + 140px)}
+body.touch #build{bottom:calc(max(24px,env(safe-area-inset-bottom)) + 150px);flex-wrap:wrap;justify-content:center;width:min(94vw,520px);left:3vw;transform:none}
+body.touch #build button{flex:1 1 0;padding:6px 8px;font-size:14px}
+body.touch #toast{bottom:auto;top:40%}
+@media (max-width:640px){.rules{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}#wave b{font-size:17px}#coins{font-size:20px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="view"></div>
+
+<div id="top" class="hud">
+  <div class="card" id="wave"><b id="waveText">Get ready</b><small id="waveSub">Build towers on the glowing pads</small><div class="bar" id="coreBar" title="Core"><i></i></div></div>
+  <div id="right"><div class="card" id="coins">0</div><button class="icon" id="muteBtn" aria-label="Sound on or off">♪</button><button class="icon" id="pauseBtn" aria-label="Pause">❚❚</button></div>
+</div>
+<div id="boss" class="hud card"><b>Broodmother</b><div class="bar"><i></i></div></div>
+<div id="banner" class="hud"></div>
+<div id="toast" class="hud"></div>
+<div id="build" class="hud"></div>
+<div id="bottom" class="hud">
+  <div class="card" id="me"><small id="meText">Trooper</small><div class="bar"><i></i></div></div>
+  <button class="skill" id="skillQ" aria-label="Grenade"><i></i><span><b>Q</b>Grenade</span></button>
+  <button class="skill" id="skillE" aria-label="Orbital strike"><i></i><span><b>E</b>Strike</span></button>
+</div>
+<div class="stick" id="stickL"><i></i></div>
+<div class="stick" id="stickR"><i></i></div>
+
+<div class="overlay" id="start">
+  <div class="box">
+    <h1>DEFENDER</h1>
+    <p>The Swarm is coming over the dunes. Hold the outpost and keep the Core alive for 10 waves.</p>
+    <div class="rules">
+      <div><b>Fight</b>Shoot the swarm yourself. Armoured Brutes and the Broodmother shrug off towers.</div>
+      <div><b>Grab coins</b>Every kill drops coins where it fell, often outside the walls. They fade fast.</div>
+      <div><b>Build</b>Stand on a glowing pad to build, upgrade or sell towers. Repair gates by walking up to them.</div>
+    </div>
+    <button class="go" id="playBtn">Play</button>
+    <div class="keys" id="keysHelp"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Enter</kbd> start wave · <kbd>P</kbd> pause</div>
+    <p class="small">Prototype · solo for now, co-op comes next</p>
+  </div>
+</div>
+
+<div class="overlay" id="pause" hidden>
+  <div class="box"><h2>Paused</h2><button class="go" id="resumeBtn">Resume</button></div>
+</div>
+
+<div class="overlay" id="end" hidden>
+  <div class="box">
+    <h2 id="endTitle">The Core fell</h2>
+    <p id="endSub"></p>
+    <div class="stats" id="endStats"></div>
+    <button class="go" id="againBtn">Play again</button>
+  </div>
+</div>
+
+<script type="module" src="./src/client/main.ts"></script>
+</body>
+</html>
