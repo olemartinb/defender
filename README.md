@@ -11,8 +11,9 @@ What makes it different:
 
 1. **The base moves.** The fort is a train. You build on its wagons, it never stops, and at each
    junction the team votes for the next route (more coins, a repair, or a harder wave).
-2. **Phones are the controllers.** Pick *Party* on a TV or laptop, everyone scans the QR code
+2. **Phones are the controllers.** Pick *Host a game* on a TV or laptop, everyone scans the QR code
    (or opens `defender.olemart.in/j` and types the code) and plays on the shared screen.
+   Friends elsewhere join on their own PC: *Join with code*, and they play on their own screen.
 3. **The Swarm adapts.** After each wave it hardens against the damage that hurt it most,
    so the team has to change towers and tactics.
 4. **Combos.** Fire on frozen enemies bursts into steam, blasts shatter frozen enemies, standing
@@ -35,6 +36,9 @@ More to play with:
 
 The match logic (`src/sim/`) never touches the page, the network or the clock. In party mode
 the host screen runs it; phones only send sticks and button presses through a relay room.
+PC players send their keyboard and mouse one step at a time and get about 15 snapshots a second
+back (`src/client/net.ts`). They see the match about 0.1 s behind the host, and their own hero
+is predicted locally, so it moves at once. The host's tab has to stay open and in front.
 
 ```bash
 npm install
@@ -50,10 +54,10 @@ Deploying needs `CLOUDFLARE_API_TOKEN` (Workers Scripts and Routes edit, DNS edi
 
 - `src/sim/`: the match itself. `tuning.ts` holds every gameplay number, `train.ts` the train.
 - `src/client/`: the host screen (`main.ts`: HUD and loop, `render.ts`: Three.js, `input.ts`,
-  `audio.ts`, `party.ts`: the room link) and the phone controller (`pad.ts`, `pad.html`).
+  `audio.ts`, `party.ts`: the room link, `net.ts`: snapshots for PC players) and the phone controller (`pad.ts`, `pad.html`).
 - `worker/`: the Cloudflare Worker that serves the game, plus the `Room` Durable Object that
-  relays phones to the host screen.
-- `test/`: game-logic tests.
+  relays phones and PC players to the host screen.
+- `test/`: game-logic tests, and a chaos test that plays whole matches with random commands.
 
 ## Controls
 

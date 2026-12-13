@@ -2,7 +2,8 @@
 // Files: the built game, packed in by scripts/embed.mjs. Hashed files under /assets/ are
 // cached for a year; pages are always fresh.
 // Rooms: one Durable Object per 4-letter code relays messages between the host screen
-// (which runs the match) and the phones (which only send sticks and button presses).
+// (which runs the match) and the players: phones send sticks and button presses, and
+// PC players ("view") also get snapshots of the match to draw on their own screen.
 import { DurableObject } from "cloudflare:workers";
 import files from "./generated/files.js";
 
@@ -48,16 +49,17 @@ export class Room extends DurableObject {
 			for (const old of this.ctx.getWebSockets("host")) safeClose(old, 4000, "Another screen took over");
 			this.ctx.acceptWebSocket(server, ["host"]);
 			server.serializeAttachment({ role: "host" });
-			const pads = this.ctx.getWebSockets("pad").map((ws) => ws.deserializeAttachment()).map((a) => ({ id: a.id, name: a.name }));
+			const pads = this.ctx.getWebSockets("pad").map((ws) => ws.deserializeAttachment()).map((a) => ({ id: a.id, name: a.name, view: !!a.view }));
 			server.send(JSON.stringify({ pads }));
 		} else if (role === "pad" && id) {
 			for (const old of this.ctx.getWebSockets(`pad:${id}`)) safeClose(old, 4001, "Replaced");
 			if (this.ctx.getWebSockets("pad").length >= MAX_PADS) return new Response("Room is full", { status: 429 });
-			this.ctx.acceptWebSocket(server, ["pad", `pad:${id}`]);
-			server.serializeAttachment({ role: "pad", id, name });
+			const view = url.searchParams.get("view") === "1";
+			this.ctx.acceptWebSocket(server, view ? ["pad", `pad:${id}`, "view"] : ["pad", `pad:${id}`]);
+			server.serializeAttachment({ role: "pad", id, name, view });
 			const hosts = this.ctx.getWebSockets("host");
 			if (!hosts.length) server.send(JSON.stringify({ t: "nohost" }));
-			for (const h of hosts) safeSend(h, JSON.stringify({ from: id, join: name }));
+			for (const h of hosts) safeSend(h, JSON.stringify({ from: id, join: name, view }));
 		} else {
 			return new Response("Bad request", { status: 400 });
 		}
@@ -65,15 +67,18 @@ export class Room extends DurableObject {
 	}
 
 	webSocketMessage(ws, msg) {
-		if (typeof msg !== "string" || msg.length > 8192) return;
+		if (typeof msg !== "string") return;
 		const a = ws.deserializeAttachment();
 		if (a.role === "host") {
-			// "padId|json" or "*|json"
+			// "padId|json", "*|json" for every pad, or "@view|json" for the PC players' snapshots
+			if (msg.length > 512 * 1024) return;
 			const bar = msg.indexOf("|");
 			if (bar < 0) return;
 			const to = msg.slice(0, bar), body = msg.slice(bar + 1);
-			for (const p of this.ctx.getWebSockets(to === "*" ? "pad" : `pad:${to}`)) safeSend(p, body);
+			const tag = to === "*" ? "pad" : to === "@view" ? "view" : `pad:${to}`;
+			for (const p of this.ctx.getWebSockets(tag)) safeSend(p, body);
 		} else {
+			if (msg.length > 8192) return;
 			let m;
 			try { m = JSON.parse(msg); } catch { return; }
 			const out = JSON.stringify({ from: a.id, m });

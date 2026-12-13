@@ -1,6 +1,8 @@
 // The host screen. Solo: you play with keyboard, mouse, gamepad or touch. Party: this
-// screen (a TV or laptop) shows the match and phones join as controllers.
-// Either way the whole match runs here at a fixed 30 steps a second.
+// screen (a TV or laptop) shows the match and phones join as controllers, or PC players
+// join with the code and play on their own screens.
+// The whole match runs on the host at a fixed 30 steps a second. A PC player's screen
+// (guest) runs no match of its own: it draws the host's snapshots and sends its input.
 import qrcode from "qrcode-generator";
 import { Game, idleInput, type Command, type GameEvent, type Hero, type PlayerInput } from "../sim/game";
 import { DAMAGE_KINDS, DT, GUN, HERO, JOURNEY_M, THROTTLE_NAME, WAGON_INFO, WAVES } from "../sim/tuning";
@@ -8,7 +10,8 @@ import { trainSpan } from "../sim/train";
 import { Sfx } from "./audio";
 import { cards, contextButtons, earlyOffer, gunOffer, statLine, type PadStatus } from "./context";
 import { Input } from "./input";
-import { PartyHost } from "./party";
+import { GuestLink, SNAP_MS, encodeSnap, netEvents } from "./net";
+import { PartyHost, type Pad } from "./party";
 import { HERO_COLORS, Renderer } from "./render";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -29,10 +32,13 @@ let acc = 0;
 let startedAt = 0;
 let lastHp = HERO.hp;
 let party: PartyHost | null = null;
+let guest: GuestLink | null = null;
 let localId: string | null = ME;
+let matchId = "";
 
 function newGame() {
 	game = new Game((Math.random() * 2 ** 31) | 0);
+	matchId = Math.random().toString(36).slice(2, 8);
 	if (localId) game.addPlayer(localId, party ? "Host" : "You");
 	if (party) for (const p of party.pads.values()) if (p.connected) game.addPlayer(p.id, p.name);
 	acc = 0;
@@ -61,7 +67,7 @@ function command(c: Command) {
 }
 
 input.onKey = (k) => {
-	if (k === "p" || k === "escape") { if (running) setPaused(!paused); return; }
+	if (k === "p" || k === "escape") { if (running && !guest) setPaused(!paused); return; }
 	if (k === "m") { toggleMute(); return; }
 	if (k === "g") { renderer.setQuality(!renderer.high); toast(renderer.high ? "High graphics" : "Low graphics"); return; }
 	if (!running || paused) return;
@@ -119,7 +125,7 @@ $("cards").addEventListener("pointerdown", (e) => {
 });
 tap("skillF", () => { if (running) command({ t: "gun" }); });
 tap("muteBtn", () => toggleMute());
-tap("pauseBtn", () => { if (running) setPaused(!paused); });
+tap("pauseBtn", () => { if (running && !guest) setPaused(!paused); });
 
 function toggleMute() {
 	sfx.setMuted(!sfx.muted);
@@ -132,7 +138,7 @@ function setPaused(p: boolean) {
 	if (p) sfx.suspend(); else sfx.resume();
 }
 $("resumeBtn").addEventListener("click", () => setPaused(false));
-addEventListener("visibilitychange", () => { if (document.hidden && running && !paused) setPaused(true); });
+addEventListener("visibilitychange", () => { if (document.hidden && running && !paused && !guest) setPaused(true); });
 
 function play() {
 	sfx.start();
@@ -145,7 +151,10 @@ function play() {
 	banner("All aboard!", `The Swarm hits in ${Math.ceil(game.timer)} s · build towers on the wagons`, 3200);
 }
 $("playBtn").addEventListener("click", () => { localId = ME; play(); });
-$("againBtn").addEventListener("click", () => (party ? openLobby() : play()));
+$("againBtn").addEventListener("click", () => {
+	if (guest) { $("end").hidden = true; showGuestWait(); return; }
+	if (party) openLobby(); else play();
+});
 $("lobbyStart").addEventListener("click", () => play());
 $("partyBtn").addEventListener("click", () => openLobby());
 $("lobbyBack").addEventListener("click", () => {
@@ -191,11 +200,11 @@ function drawLobby() {
 	const heroes = game.heroes.filter((h) => party!.pads.get(h.id)?.connected);
 	for (const h of heroes) {
 		const li = document.createElement("li");
-		li.textContent = h.name;
+		li.textContent = party.pads.get(h.id)?.pc ? `${h.name} · PC` : h.name;
 		li.style.setProperty("--c", hex(HERO_COLORS[h.slot % HERO_COLORS.length]));
 		list.append(li);
 	}
-	$("lobbyWait").textContent = !party.online ? "Connecting…" : heroes.length ? `${heroes.length} on board · press Start on any phone or here` : "Waiting for phones…";
+	$("lobbyWait").textContent = !party.online ? "Connecting…" : heroes.length ? `${heroes.length} on board · press Start on any phone or here` : "Waiting for players…";
 	($("lobbyStart") as HTMLButtonElement).disabled = !heroes.length;
 }
 
@@ -222,6 +231,7 @@ function padInput(id: string): PlayerInput {
 		party!.forget(id);
 		return idleInput();
 	}
+	if (p.pc) return pcInput(p);
 	const inp: PlayerInput = { mx: p.mx, my: p.my, ax: h.x + Math.cos(h.aim) * 8, ay: h.y + Math.sin(h.aim) * 8, fire: false, ability: p.grenade, ult: p.ult, dash: p.dash, cmds: p.cmds };
 	if (p.aim && Math.hypot(p.dx, p.dy) > 0.25) {
 		inp.ax = h.x + p.dx * 12;
@@ -234,6 +244,26 @@ function padInput(id: string): PlayerInput {
 	p.grenade = p.ult = p.dash = false;
 	p.cmds = [];
 	return inp;
+}
+
+// a PC player's own step of keyboard and mouse
+function pcInput(p: Pad): PlayerInput {
+	const st = party!.takeStep(p);
+	if (!st) return idleInput();
+	return { mx: st.mx, my: st.my, ax: st.ax, ay: st.ay, fire: st.fire, ability: st.ability, ult: st.ult, dash: st.dash, cmds: st.cmds };
+}
+
+// snapshots for the PC players, with the events since the last one
+let lastSnap = 0;
+let snapEvents: GameEvent[] = [];
+function sendSnap(now: number) {
+	if (!party?.viewers) { snapEvents = []; return; }
+	if (now - lastSnap < SNAP_MS) return;
+	lastSnap = now;
+	const acks = new Map<string, number>();
+	for (const p of party.pads.values()) if (p.pc) acks.set(p.id, p.ack);
+	party.sendView(encodeSnap(game, { m: matchId, running, lobby, paused, acks }, snapEvents));
+	snapEvents = [];
 }
 
 // a heartbeat of stillness on the biggest hits
@@ -252,6 +282,7 @@ function sendStatus(now: number) {
 		if (!p.connected) continue;
 		if (p.start && lobby) { p.start = false; play(); }
 		p.start = false;
+		if (p.pc) continue; // PC players get snapshots instead
 		const h = game.heroes.find((h) => h.id === p.id);
 		if (!h) continue;
 		const st: PadStatus = {
@@ -396,6 +427,7 @@ function onEvents(events: GameEvent[]) {
 function endMatch(won: boolean) {
 	running = false;
 	$("endTitle").textContent = won ? "You reached Haven!" : "The train is lost";
+	$("againBtn").textContent = guest ? "OK" : "Play again";
 	$("endSub").textContent = won ? `All ${WAVES} waves survived. The Swarm couldn't stop you.` : `You made it to wave ${game.wave} of ${WAVES}, ${Math.round(game.trainX)} m down the line.`;
 	const mins = Math.floor((performance.now() - startedAt) / 60000);
 	const box = $("endStats");
@@ -641,6 +673,154 @@ newGame();
 renderer.resize();
 addEventListener("resize", () => renderer.resize());
 
+// ---------- joining a game on a PC ----------
+
+const store = (k: string, v?: string) => {
+	try {
+		if (v === undefined) return localStorage.getItem(k) ?? "";
+		localStorage.setItem(k, v);
+	} catch { /* private mode */ }
+	return v ?? "";
+};
+
+function openJoin(code = "") {
+	$("start").hidden = true;
+	$("joinBox").hidden = false;
+	$("joinErr").textContent = "";
+	const c = $("joinCode") as HTMLInputElement, n = $("joinName") as HTMLInputElement;
+	if (code) c.value = code.toUpperCase().slice(0, 4);
+	n.value ||= store("defender.name");
+	(c.value ? n : c).focus();
+}
+$("joinBtn").addEventListener("click", () => openJoin());
+$("joinBack").addEventListener("click", () => { $("joinBox").hidden = true; $("start").hidden = false; });
+$("joinForm").addEventListener("submit", (e) => {
+	e.preventDefault();
+	const code = ($("joinCode") as HTMLInputElement).value.trim().toUpperCase();
+	const name = ($("joinName") as HTMLInputElement).value.trim().slice(0, 12) || "Player";
+	if (!/^[A-Z]{4}$/.test(code)) { $("joinErr").textContent = "The code is the 4 letters on the host's screen"; return; }
+	store("defender.name", name);
+	startGuest(code, name);
+});
+$("gwStart").addEventListener("click", () => guest?.send({ t: "start" }));
+$("gwLeave").addEventListener("click", () => leaveGuest());
+
+function startGuest(code: string, name: string) {
+	sfx.start();
+	// one id per tab, kept across reloads, so a refresh gets your hero back
+	let id = "";
+	try { id = sessionStorage.getItem("defender.gid") ?? ""; } catch { /* private mode */ }
+	if (!id) {
+		id = "pc" + Math.random().toString(36).slice(2, 10);
+		try { sessionStorage.setItem("defender.gid", id); } catch { /* private mode */ }
+	}
+	history.replaceState(null, "", `?join=${code}`);
+	guest = new GuestLink(code, id, name);
+	localId = id;
+	running = false;
+	lobby = true;
+	$("joinBox").hidden = true;
+	document.body.classList.remove("party");
+	document.body.classList.add("guest");
+	guest.onNewMatch = () => {
+		game = guest!.game;
+		hudCache.clear();
+		buildTrainBar();
+		startedAt = performance.now();
+		lastHp = HERO.hp;
+		disp = null;
+		$("end").hidden = true;
+	};
+	guest.onEvents = (ev) => onEvents(ev);
+	guest.onMsg = (m) => {
+		if (m.t === "buzz") { if (m.text) toast(m.text); }
+		else if (m.t === "full") { leaveGuest(); openJoin(code); $("joinErr").textContent = "That game is full: six players already"; }
+		else if (m.t === "nohost") { leaveGuest(); openJoin(code); $("joinErr").textContent = "No game with that code. The host presses Host a game and reads you the code"; }
+	};
+	showGuestWait();
+}
+
+function leaveGuest() {
+	guest?.close();
+	guest = null;
+	document.body.classList.remove("guest");
+	localId = ME;
+	running = false;
+	lobby = false;
+	history.replaceState(null, "", location.pathname);
+	$("guestWait").hidden = true;
+	$("end").hidden = true;
+	$("start").hidden = false;
+	newGame();
+}
+
+function showGuestWait() {
+	const link = guest;
+	if (!link) return;
+	const snap = link.latest;
+	const wait = !link.online || !snap || snap.lobby || snap.paused;
+	$("guestWait").hidden = !wait || !$("end").hidden;
+	if (!wait) return;
+	$("gwTitle").textContent = !link.online ? (link.ever ? "Reconnecting…" : `Joining ${link.code}…`) : !snap ? "Connected" : snap.paused ? "The host paused the game" : `You're in ${link.code}`;
+	$("gwSub").textContent = !link.online || !snap ? "Waiting for the host's screen" : snap.paused ? "It carries on when they come back" : "Press Start when everyone is aboard";
+	($("gwStart") as HTMLButtonElement).hidden = !snap?.lobby || !link.online;
+	const sig = snap ? snap.heroes.map((h) => h.name + h.slot).join("|") : "";
+	if (hudCache.get("gwPlayers") === sig) return;
+	hudCache.set("gwPlayers", sig);
+	const list = $("gwPlayers");
+	list.innerHTML = "";
+	for (const h of snap?.heroes ?? []) {
+		const li = document.createElement("li");
+		li.textContent = h.id === link.id ? `${h.name} (you)` : h.name;
+		li.style.setProperty("--c", hex(HERO_COLORS[h.slot % HERO_COLORS.length]));
+		list.append(li);
+	}
+}
+
+let inAcc = 0;
+let disp: { x: number; y: number } | null = null; // where we draw our own hero
+let lastMove = { x: 0, y: 0 };
+function guestFrame(now: number, dt: number, mouseWorld: { x: number; y: number } | null) {
+	const link = guest!;
+	try {
+		const ok = link.update(dt);
+		showGuestWait();
+		if (!ok) { renderer.draw(game, 1, dt, { localId, aim: null, party: false, now }); return; }
+		game = link.game;
+		const snap = link.latest!;
+		lobby = snap.lobby;
+		running = snap.running && !snap.lobby && game.phase !== "won" && game.phase !== "lost";
+		const h = me();
+		const speed = h ? game.heroStats(h).speed : HERO.speed;
+		// our keys and mouse go to the host once per match step
+		inAcc = Math.min(inAcc + dt, DT * 3);
+		while (inAcc >= DT) {
+			inAcc -= DT;
+			if (!h || !running) continue;
+			const inp = input.sample(h.alive ? h : null, mouseWorld, () => autoTarget(h));
+			link.sendInput(inp);
+			let mx = Math.max(-1, Math.min(1, inp.mx)), my = Math.max(-1, Math.min(1, inp.my));
+			const l = Math.hypot(mx, my);
+			if (l > 1) { mx /= l; my /= l; }
+			lastMove = { x: mx, y: my };
+			if (disp) { disp.x += mx * speed * DT; disp.y = Math.max(-60, Math.min(60, disp.y + my * speed * DT)); }
+		}
+		// our own hero moves at once; the host's answer only nudges it
+		const p = h?.alive && running ? link.predict(speed) : null;
+		if (h && p) {
+			if (!disp || Math.hypot(p.x - disp.x, p.y - disp.y) > 6) disp = { ...p };
+			else { const k = Math.min(1, dt * 8); disp.x += (p.x - disp.x) * k; disp.y += (p.y - disp.y) * k; }
+			h.x = h.px = disp.x + lastMove.x * speed * inAcc;
+			h.y = h.py = disp.y + lastMove.y * speed * inAcc;
+			if (mouseWorld) h.aim = Math.atan2(mouseWorld.y - h.y, mouseWorld.x - h.x);
+		} else disp = null;
+		renderer.draw(game, 1, dt, { localId, aim: h?.alive && mouseWorld ? mouseWorld : null, party: false, now });
+		updateHud();
+	} catch (err) {
+		logOnce(err);
+	}
+}
+
 // ---------- the loop ----------
 
 const MOVE_KEYS = ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"];
@@ -650,6 +830,7 @@ function frame(now: number) {
 	const dt = Math.min(0.1, (now - last) / 1000);
 	last = now;
 	const mouseWorld = input.mouse.seen && !input.touch ? renderer.screenToWorld(input.mouse.x, input.mouse.y) : null;
+	if (guest) { guestFrame(now, dt, mouseWorld); requestAnimationFrame(frame); return; }
 	if (party && running && !localId && (input.mouse.down || MOVE_KEYS.some((k) => input.keys.has(k)))) joinLocal();
 	if (running && !paused && now >= frozenUntil) {
 		acc += dt;
@@ -660,6 +841,7 @@ function frame(now: number) {
 			if (h) inputs.set(h.id, input.sample(h.alive ? h : null, mouseWorld, () => autoTarget(h)));
 			if (party) for (const x of [...game.heroes]) if (x.id !== localId) inputs.set(x.id, padInput(x.id));
 			game.step(inputs);
+			if (party) netEvents(game.events, snapEvents);
 			try { onEvents(game.events); } catch (err) { logOnce(err); }
 			acc -= DT;
 			steps++;
@@ -672,6 +854,7 @@ function frame(now: number) {
 	// a bug in the screen or HUD code must never stop the game itself
 	try {
 		sendStatus(now);
+		sendSnap(now);
 		const h = me();
 		renderer.draw(game, running && !paused ? acc / DT : 1, paused ? 0 : dt, {
 			localId,
@@ -694,3 +877,9 @@ requestAnimationFrame(frame);
 
 // handy for testing in the browser console: defender.game()
 (window as unknown as { defender: object }).defender = { game: () => game, party: () => party };
+
+// a join link: /?join=ABCD
+{
+	const code = new URLSearchParams(location.search).get("join");
+	if (code !== null) openJoin(/^[A-Za-z]{4}$/.test(code) ? code : "");
+}

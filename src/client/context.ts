@@ -78,7 +78,9 @@ export type PadMsg =
 	| { t: "u" } // strike
 	| { t: "c"; c: Command }
 	| { t: "d" } // dash
-	| { t: "start" };
+	| { t: "start" }
+	// a PC player's keyboard and mouse for one step: s counts up, aim is a point in the world
+	| { t: "p"; s: number; mx: number; my: number; ax: number; ay: number; f: number; a: number; u: number; d: number; c?: Command[] };
 
 export interface PadStatus {
 	t: "s";
@@ -110,7 +112,7 @@ export interface PadStatus {
 
 export type HostMsg = PadStatus | { t: "buzz"; ms: number; text?: string } | { t: "full" };
 
-export function roomUrl(code: string, role: "host" | "pad", id = "", name = "") {
+export function roomUrl(code: string, role: "host" | "pad", id = "", name = "", view = false) {
 	const proto = location.protocol === "https:" ? "wss" : "ws";
-	return `${proto}://${location.host}/room/${code}?role=${role}&id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`;
+	return `${proto}://${location.host}/room/${code}?role=${role}&id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}${view ? "&view=1" : ""}`;
 }

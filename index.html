@@ -61,8 +61,14 @@ body.party #vote{top:auto;bottom:20px;left:auto;right:16px;transform:none}
 #qr svg{width:100%;height:100%;display:block}
 #roomCode{font-size:clamp(44px,8vw,80px);font-weight:700;letter-spacing:.18em;color:#ffe3bd;line-height:1}
 #joinUrl{color:var(--team);font-weight:700}
-#players{list-style:none;padding:0;margin:14px 0;display:flex;flex-wrap:wrap;gap:8px}
-#players li{border:2px solid var(--c);color:var(--c);border-radius:999px;padding:4px 14px;font-weight:700}
+#players,#gwPlayers{list-style:none;padding:0;margin:14px 0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#players{justify-content:flex-start}
+#players li,#gwPlayers li{border:2px solid var(--c);color:var(--c);border-radius:999px;padding:4px 14px;font-weight:700}
+body.guest #pauseBtn{display:none}
+#joinForm{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:8px}
+#joinForm input{font:inherit;font-size:22px;text-align:center;width:240px;padding:10px 12px;border-radius:12px;border:1px solid var(--edge);background:#0006;color:#fff}
+#joinCode{text-transform:uppercase;letter-spacing:.35em;font-weight:800}
+#joinErr{color:#ff8a6a;min-height:1.2em}
 .ghost{background:none;border:1px solid var(--edge);border-radius:12px;padding:10px 18px;margin-left:10px;color:var(--dim)}
 .go:disabled{opacity:.4}
 @media (max-width:640px){.lobby{grid-template-columns:1fr;text-align:center}#qr{margin:auto}#players{justify-content:center}}
@@ -160,9 +166,9 @@ body.touch #toast{bottom:auto;top:40%}
       <div><b>Build on the wagons</b>Stand on a pad to build. Stand next to a tower to man it: it fires faster. Mix frost with fire for steam.</div>
       <div><b>Adapt</b>The Swarm hardens against whatever hurt it most. Vote for routes at junctions, and fire two strikes together.</div>
     </div>
-    <button class="go" id="playBtn">Play solo</button><button class="go" id="partyBtn" style="margin-left:12px;background:#36c9ff;box-shadow:0 6px 0 #1b7fa6,0 0 30px #36c9ff66">Party · phones as controllers</button>
+    <button class="go" id="playBtn">Play solo</button><button class="go" id="partyBtn" style="margin-left:12px;background:#36c9ff;box-shadow:0 6px 0 #1b7fa6,0 0 30px #36c9ff66">Host a game</button><button class="go" id="joinBtn" style="margin-left:12px;background:#7fffb0;box-shadow:0 6px 0 #2f9a5c,0 0 30px #7fffb066">Join with code</button>
     <div class="keys" id="keysHelp"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>F</kbd> upgrade gun · <kbd>1</kbd>–<kbd>4</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Shift</kbd> dash · <kbd>7</kbd><kbd>8</kbd><kbd>9</kbd> pick upgrade · <kbd>T</kbd> speed (on the engine) · <kbd>N</kbd> call next wave · <kbd>Z</kbd><kbd>C</kbd> vote route · <kbd>Enter</kbd> ready · <kbd>P</kbd> pause</div>
-    <p class="small">Prototype · Party: open this on a TV or laptop, everyone joins with their phone</p>
+    <p class="small">Prototype · Host a game on a TV or PC: friends join with a phone as a controller, or on their own PC with the code</p>
   </div>
 </div>
 
@@ -170,18 +176,41 @@ body.touch #toast{bottom:auto;top:40%}
   <div class="box lobby">
     <div id="qr"></div>
     <div>
-      <p style="margin:0">Scan with your phone, or go to <span id="joinUrl"></span> and type</p>
+      <p style="margin:0">Phones: scan, or go to <span id="joinUrl"></span>. On a PC: open this site, press <b>Join with code</b> and type</p>
       <div id="roomCode">····</div>
       <ul id="players"></ul>
       <p id="lobbyWait">Waiting for phones…</p>
       <button class="go" id="lobbyStart" disabled>Start</button><button class="ghost" id="lobbyBack">Back</button>
-      <p class="small">Up to 6 players. Late joiners hop on mid-game. The host can also play with keyboard and mouse.</p>
+      <p class="small">Up to 6 players. Late joiners hop on mid-game. The host can also play with keyboard and mouse. Keep this tab open and in front: the match runs here.</p>
     </div>
   </div>
 </div>
 
 <div class="overlay" id="pause" hidden>
   <div class="box"><h2>Paused</h2><button class="go" id="resumeBtn">Resume</button></div>
+</div>
+
+<div class="overlay" id="joinBox" hidden>
+  <div class="box">
+    <h2>Join a game</h2>
+    <p>Type the 4-letter code on the host's screen</p>
+    <form id="joinForm" autocomplete="off">
+      <input id="joinCode" maxlength="4" placeholder="CODE" spellcheck="false">
+      <input id="joinName" maxlength="12" placeholder="Your name">
+      <button class="go" type="submit">Join</button>
+    </form>
+    <p id="joinErr"></p>
+    <button class="ghost" id="joinBack" style="margin-left:0">Back</button>
+  </div>
+</div>
+
+<div class="overlay" id="guestWait" hidden>
+  <div class="box">
+    <h2 id="gwTitle">Joining…</h2>
+    <p id="gwSub"></p>
+    <ul id="gwPlayers"></ul>
+    <button class="go" id="gwStart" hidden>Start</button><button class="ghost" id="gwLeave">Leave</button>
+  </div>
 </div>
 
 <div class="overlay" id="end" hidden>

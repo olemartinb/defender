@@ -14,6 +14,12 @@ const store = (k: string, v?: string) => {
 	return v ?? "";
 };
 
+// on a computer with a mouse, the join link plays on this screen instead
+if (!("ontouchstart" in window) && matchMedia("(pointer: fine)").matches) {
+	const r = (params.get("r") ?? "").toUpperCase();
+	location.replace(`./${/^[A-Z]{4}$/.test(r) ? `?join=${r}` : "?join"}`);
+}
+
 let pid = store("defender.pid");
 if (!pid) pid = store("defender.pid", Math.random().toString(36).slice(2, 10));
 ($("code") as HTMLInputElement).value = (params.get("r") ?? "").toUpperCase().slice(0, 4);
@@ -56,7 +62,7 @@ function connect() {
 		if (m.t === "s") show(m);
 		else if (m.t === "buzz") { navigator.vibrate?.(m.ms); if (m.text) say(m.text, true); }
 		else if (m.t === "full") { full = true; cover("The train is full", "Six players already. Try again next round."); s.close(); }
-		else if (m.t === "nohost") cover("No game with that code", "Open defender.olemart.in on the big screen and pick Party");
+		else if (m.t === "nohost") cover("No game with that code", "Open defender.olemart.in on the big screen and press Host a game");
 	};
 }
 
