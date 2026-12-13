@@ -292,7 +292,7 @@ function onEvents(events: GameEvent[]) {
 				sfx.boom(true);
 				banner("TWIN STRIKE!", "Two strikes at once tear the ground open", 1600);
 				break;
-			case "coin": if (ev.hero === localId || party) sfx.coin(); break;
+			case "coin": if (ev.hero === localId || party) sfx.coin(ev.v); break;
 			case "build": case "sell": case "repair": sfx.build(); break;
 			case "gun":
 				sfx.build();

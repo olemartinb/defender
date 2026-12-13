@@ -156,7 +156,7 @@ export type GameEvent =
 	| { t: "boom"; x: number; y: number; r: number; big: boolean }
 	| { t: "steam"; x: number; y: number; r: number }
 	| { t: "twin"; x: number; y: number; r: number }
-	| { t: "coin"; x: number; y: number; hero: string }
+	| { t: "coin"; x: number; y: number; hero: string; v: number }
 	| { t: "build"; pad: number }
 	| { t: "sell"; pad: number }
 	| { t: "towerDown"; pad: number }
@@ -700,6 +700,8 @@ export class Game {
 					const p = carPoint(car, this.trainX, e.x, e.y);
 					e.face = Math.atan2(p.y - e.y, p.x - e.x);
 					e.x += TRAIN.speed * DT; // clinging on as the train drags it along
+					// in front of the engine: the plough grinds it
+					if (car.id === 0 && e.x >= this.trainX + car.off + car.len / 2) this.plough(e);
 					continue;
 				}
 				const p = carPoint(car, this.trainX, e.x, e.y);
@@ -741,13 +743,22 @@ export class Game {
 			if (Math.abs(e.y) < HALF_W + e.r && e.x < this.trainX + span.front + e.r && e.x > this.trainX + span.back - e.r) {
 				const out = HALF_W + e.r - Math.abs(e.y);
 				const front = this.trainX + span.front + e.r - e.x;
-				if (front < out) e.x += front; // ploughed ahead of the locomotive
+				if (front < out) {
+					// ploughed ahead of the locomotive, and it hurts
+					e.x += front;
+					this.plough(e);
+				}
 				else e.y = (e.y >= 0 ? 1 : -1) * (HALF_W + e.r);
 			}
 
 			const mdx = e.x - e.px, mdy = e.y - e.py;
 			if (mdx * mdx + mdy * mdy > 1e-6) e.face = Math.atan2(mdy, mdx);
 		}
+	}
+
+	private plough(e: Enemy) {
+		this.damageEnemy(e, TRAIN.ploughDps * DT * ENEMY[e.kind].towerMult, null, "kinetic");
+		if (this.tick % 6 === 0) this.events.push({ t: "hit", x: e.x, y: e.y });
 	}
 
 	private spitterTarget(e: Enemy): { x: number; y: number } | null {
@@ -797,7 +808,8 @@ export class Game {
 			}
 		}
 		const total = Math.max(1, Math.round(ENEMY[e.kind].coins * this.route.coins));
-		const pieces = Math.min(total, 4);
+		// a few bigger coins rather than a pile of small ones: copper, silver, gold, gems
+		const pieces = Math.max(1, Math.min(5, Math.ceil(total / 3)));
 		for (let i = 0; i < pieces; i++) {
 			const v = Math.floor(total / pieces) + (i < total % pieces ? 1 : 0);
 			const spread = Math.min(1.2, e.r + 0.4);
@@ -991,7 +1003,7 @@ export class Game {
 				if (bestD <= COIN_GRAB) {
 					best.coins += c.v;
 					best.stats.coins += c.v;
-					this.events.push({ t: "coin", x: c.x, y: c.y, hero: best.id });
+					this.events.push({ t: "coin", x: c.x, y: c.y, hero: best.id, v: c.v });
 					continue;
 				}
 				const k = Math.min(1, (COIN_PULL_SPEED * DT) / bestD);

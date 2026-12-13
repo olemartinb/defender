@@ -79,7 +79,15 @@ export class Sfx {
 		this.burst(big ? 1.1 : 0.5, big ? 0.6 : 0.35, big ? 1500 : 1100);
 		this.tone("sine", big ? 120 : 160, 35, big ? 0.9 : 0.4, big ? 0.5 : 0.3);
 	}
-	coin() { if (this.gate("coin", 40)) { this.tone("triangle", 1250, 1250, 0.06, 0.08); this.tone("triangle", 1880, 1880, 0.09, 0.07, 0.05); } }
+	// bigger coins ring lower and longer, gems chime
+	coin(v = 1) {
+		if (!this.gate("coin", 40)) return;
+		if (v >= 10) { [1320, 1760, 2200, 2640].forEach((f, i) => this.tone("sine", f, f, 0.14, 0.09, i * 0.05)); return; }
+		const base = v >= 5 ? 880 : v >= 2 ? 1050 : 1250;
+		this.tone("triangle", base, base, 0.06, 0.08);
+		this.tone("triangle", base * 1.5, base * 1.5, v >= 5 ? 0.2 : 0.09, 0.07, 0.05);
+		if (v >= 5) this.tone("triangle", base * 2, base * 2, 0.2, 0.06, 0.1);
+	}
 	build() { [520, 660, 880].forEach((f, i) => this.tone("triangle", f, f, 0.12, 0.12, i * 0.06)); }
 	denied() { this.tone("square", 200, 140, 0.15, 0.08); }
 	wave(boss: boolean) {

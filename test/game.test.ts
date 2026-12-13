@@ -251,3 +251,52 @@ describe("weapons", () => {
 		expect(1e6 - row[2].hp).toBeCloseTo(BALLISTA.dmg[0] * BALLISTA.armour, 0);
 	});
 });
+
+describe("the front of the train", () => {
+	it("has a pad on the engine for a tower", () => {
+		const g = new Game(11);
+		const h = g.addPlayer("p1", "One");
+		const nose = g.pads.findIndex((p) => p.car === 0);
+		expect(nose).toBeGreaterThanOrEqual(0);
+		expect(g.padPos(nose).x).toBeGreaterThan(g.trainX);
+		h.x = g.padPos(nose).x; h.y = 0;
+		g.step(inputs("p1", { cmds: [{ t: "build", pad: nose, kind: "blaster" }] }));
+		expect(g.towers[nose]?.kind).toBe("blaster");
+	});
+
+	it("the plough hurts what it shoves", () => {
+		const g = new Game(12);
+		g.addPlayer("p1", "One");
+		g.step(inputs("p1", { cmds: [{ t: "ready" }] }));
+		g.step(inputs("p1"));
+		while (!g.enemies.length) g.step(inputs("p1"));
+		const e = g.enemies[0];
+		e.hp = e.maxHp = 1e6;
+		for (let i = 0; i < 30; i++) {
+			e.x = g.trainX + g.cars[0].len / 2 + e.r - 0.2; e.y = 0;
+			g.step(inputs("p1"));
+		}
+		expect(e.hp).toBeLessThan(1e6);
+	});
+});
+
+describe("coins", () => {
+	it("bigger enemies drop fewer, bigger coins", () => {
+		const g = new Game(13);
+		g.addPlayer("p1", "One");
+		g.step(inputs("p1", { cmds: [{ t: "ready" }] }));
+		g.step(inputs("p1"));
+		while (!g.enemies.length) g.step(inputs("p1"));
+		const e = g.enemies[0];
+		e.kind = "brood";
+		e.hp = 1;
+		e.x = g.trainX; e.y = 30;
+		const before = g.coins.length;
+		g.strikes.push({ id: 999, x: e.x, y: e.y, at: g.t, owner: "p1" });
+		g.step(inputs("p1"));
+		const dropped = g.coins.slice(before);
+		expect(dropped.reduce((s, c) => s + c.v, 0)).toBe(ENEMY.brood.coins);
+		expect(dropped.length).toBeLessThanOrEqual(5);
+		expect(Math.min(...dropped.map((c) => c.v))).toBeGreaterThanOrEqual(10);
+	});
+});

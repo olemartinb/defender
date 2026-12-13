@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Game, GameEvent } from "../sim/game";
-import { BOOMER, COIN_LIFE, DAMAGE_KINDS, DT, HERO, TOWER, TRAIN, type EnemyKind, type TowerKind } from "../sim/tuning";
+import { BOOMER, COIN_LIFE, coinTier, DAMAGE_KINDS, DT, HERO, TOWER, TRAIN, type EnemyKind, type TowerKind } from "../sim/tuning";
 
 import { HERO_COLORS } from "./colors";
 export { HERO_COLORS };
@@ -85,6 +85,8 @@ function enemyModels(): Record<EnemyKind, THREE.BufferGeometry> {
 	};
 }
 
+const COIN_COLOR = [0xb8582a, 0xf2f6fa, 0xffcf3a];
+const COIN_SIZE = [0.95, 1.15, 1.5];
 const ENEMY_Y: Record<EnemyKind, number> = { skitter: 0.4, brute: 0.85, spitter: 0.5, boomer: 0.6, brood: 1.4 };
 const ENEMY_BASE_R: Record<EnemyKind, number> = { skitter: 0.45, brute: 0.95, spitter: 0.55, boomer: 0.6, brood: 2 };
 const ENEMY_CAP: Record<EnemyKind, number> = { skitter: 600, brute: 80, spitter: 100, boomer: 100, brood: 6 };
@@ -136,6 +138,7 @@ export class Renderer {
 
 	private enemyMesh = {} as Record<EnemyKind, THREE.InstancedMesh>;
 	private coinMesh: THREE.InstancedMesh;
+	private gemMesh: THREE.InstancedMesh;
 	private bulletMesh: THREE.InstancedMesh;
 	private spitMesh: THREE.InstancedMesh;
 	private partMesh: THREE.InstancedMesh;
@@ -222,10 +225,15 @@ export class Renderer {
 		}
 
 		const coinGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.1, 14);
-		this.coinMesh = new THREE.InstancedMesh(coinGeo, new THREE.MeshStandardMaterial({ color: 0xffcf3a, emissive: 0x7a5200, metalness: 0.6, roughness: 0.3 }), 900);
+		this.coinMesh = new THREE.InstancedMesh(coinGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x2a2010, metalness: 0.35, roughness: 0.3 }), 900);
 		this.coinMesh.count = 0;
 		this.coinMesh.frustumCulled = false;
+		this.coinMesh.setColorAt(0, new THREE.Color(1, 1, 1));
 		s.add(this.coinMesh);
+		this.gemMesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.5, 0), new THREE.MeshStandardMaterial({ color: 0xc89bff, emissive: 0x6a2bd0, emissiveIntensity: 0.8, metalness: 0.1, roughness: 0.15, flatShading: true }), 120);
+		this.gemMesh.count = 0;
+		this.gemMesh.frustumCulled = false;
+		s.add(this.gemMesh);
 
 		this.bulletMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.12, 0.12), new THREE.MeshBasicMaterial({ color: 0xfff3a0 }), 600);
 		this.bulletMesh.count = 0;
@@ -323,20 +331,26 @@ export class Renderer {
 				add(wheelGeo, wheelMat, x, 0.45, -W / 2 + 0.5);
 			}
 			if (car.kind === "loco") {
-				const body = mat(0xb8402a, 0.4);
-				add(new THREE.BoxGeometry(car.len, 0.5, W), mat(0x3a3f47), 0, 0.85, 0);
-				add(new THREE.BoxGeometry(car.len * 0.62, 1.7, W * 0.78), body, 0.8, 1.95, 0);
-				add(new THREE.CylinderGeometry(0.45, 0.6, 1.4, 10), mat(0x2b2f36), 2.6, 3.4, 0);
+				const body = mat(0xb8402a, 0.3);
+				// chassis at deck height, like the wagons
+				add(new THREE.BoxGeometry(car.len, 0.7, W), mat(0x3a3f47), 0, 0.9, 0);
+				// boiler, then the cab at the back; the front deck stays open for the nose tower
+				add(new THREE.CylinderGeometry(1.0, 1.0, 3.0, 16).rotateZ(Math.PI / 2), body, -0.25, DECK + 0.95, 0);
+				add(new THREE.CylinderGeometry(1.03, 1.03, 0.25, 16).rotateZ(Math.PI / 2), mat(0xffcf3a, 0.5), 1.25, DECK + 0.95, 0);
+				add(new THREE.CylinderGeometry(0.38, 0.5, 1.3, 10), mat(0x2b2f36), 0.6, DECK + 2.4, 0);
 				add(new THREE.BoxGeometry(2.4, 2.6, W * 0.92), mat(steel), -2.6, 2.4, 0);
 				add(new THREE.BoxGeometry(2.6, 0.25, W), body, -2.6, 3.8, 0);
+				// low armour around the front deck
+				for (const side of [-1, 1]) add(new THREE.BoxGeometry(2.4, 0.6, 0.22), mat(0x7d8a96), 2.7, DECK + 0.3, side * (W / 2 - 0.11));
+				add(new THREE.BoxGeometry(0.22, 0.6, W), mat(0x7d8a96), car.len / 2 - 0.11, DECK + 0.3, 0);
 				// the plough
 				const plough = add(new THREE.CylinderGeometry(0.1, W * 0.55, 1.4, 3, 1).rotateZ(-Math.PI / 2).rotateX(Math.PI / 6), mat(0xffcf3a, 0.6), car.len / 2 + 0.5, 0.75, 0);
 				plough.scale.set(1, 1, 1.2);
 				const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff6c8 }));
-				lamp.position.set(car.len / 2 - 0.1, 2.3, 0);
+				lamp.position.set(1.4, DECK + 0.95, 0);
 				g.add(lamp);
 				// a stripe in hero blue so the engine reads as "ours"
-				add(new THREE.BoxGeometry(car.len * 0.63, 0.22, W * 0.8), new THREE.MeshBasicMaterial({ color: 0x36c9ff }), 0.8, 1.5, 0);
+				add(new THREE.BoxGeometry(car.len, 0.16, W + 0.04), new THREE.MeshBasicMaterial({ color: 0x36c9ff }), 0, DECK - 0.15, 0);
 			} else {
 				add(new THREE.BoxGeometry(car.len, 0.7, W), mat(steel), 0, 0.9, 0);
 				// armoured side walls with gaps, low enough to shoot over
@@ -590,9 +604,12 @@ export class Renderer {
 					this.tracers.push({ x1: ev.x1, y1: ev.y1, x2: ev.x2, y2: ev.y2, life: 0.08 });
 					this.emit(ev.x2, ev.y2, 0.6, 2, 0x9fe0ff, 4, 0.15, 0.14);
 					break;
-				case "coin":
-					this.emit(ev.x, ev.y, 0.7, 4, 0xffcf3a, 3, 0.3, 0.14, 1.2);
+				case "coin": {
+					const tier = coinTier(ev.v);
+					this.emit(ev.x, ev.y, 0.7, 3 + tier * 5, tier === 3 ? 0xc89bff : COIN_COLOR[tier], 3 + tier, 0.3 + tier * 0.1, 0.14, 1.2);
+					if (tier >= 2) this.addFx("ring", ev.x, ev.y, 1.2 + tier * 0.4, tier === 3 ? 0xc89bff : 0xffcf3a, 0.35);
 					break;
+				}
 				case "build": case "sell": {
 					const p = game.padPos(ev.pad);
 					this.addFx("ring", p.x, p.y, 2, 0xffcf3a, 0.4, DECK);
@@ -667,7 +684,7 @@ export class Renderer {
 		this.smokeT += dt;
 		if (this.smokeT > 0.12) {
 			this.smokeT = 0;
-			this.emit(trainX + 2.6, 0, 4.3, 1, 0xb9b0a8, 1.2, 1.4, 0.45, 1.6, -1.2);
+			this.emit(trainX + 0.6, 0, DECK + 3.1, 1, 0xb9b0a8, 1.2, 1.4, 0.45, 1.6, -1.2);
 		}
 
 		// heroes
@@ -733,19 +750,36 @@ export class Renderer {
 			if (m.instanceColor) m.instanceColor.needsUpdate = true;
 		}
 
-		let ci = 0;
+		// copper, silver, gold coins and purple gems for the big ones
+		let ci = 0, gi2 = 0;
 		for (const c of game.coins) {
 			const age = game.t - c.born;
 			if (age > COIN_LIFE - 3 && Math.floor(now / 120) % 2 === 0) continue;
-			d.position.set(ip(c.px, c.x), 0.45 + Math.sin(now * 0.006 + c.id) * 0.12, -ip(c.py, c.y));
+			const tier = coinTier(c.v);
+			const x = ip(c.px, c.x), y = -ip(c.py, c.y);
+			const grow = Math.min(1, age * 6);
+			if (tier === 3) {
+				d.position.set(x, 0.8 + Math.sin(now * 0.005 + c.id) * 0.2, y);
+				d.rotation.set(0, now * 0.004 + c.id, 0);
+				d.scale.set(grow, grow * 1.4, grow);
+				d.updateMatrix();
+				this.gemMesh.setMatrixAt(gi2++, d.matrix);
+				if (Math.random() < dt * 6) this.emit(c.x, c.y, 0.9, 1, 0xe2c8ff, 1.5, 0.5, 0.1, 1, -2);
+				continue;
+			}
+			d.position.set(x, 0.45 + tier * 0.08 + Math.sin(now * 0.006 + c.id) * 0.12, y);
 			d.rotation.set(Math.sin(now * 0.005 + c.id) * 0.5, now * 0.003 + c.id, 0.35);
-			const s = Math.min(1, age * 6) * (c.v > 1 ? 1.25 : 1);
+			const s = grow * COIN_SIZE[tier];
 			d.scale.set(s, s, s);
 			d.updateMatrix();
+			this.coinMesh.setColorAt(ci, this.tmpColor.set(COIN_COLOR[tier]));
 			this.coinMesh.setMatrixAt(ci++, d.matrix);
 		}
 		this.coinMesh.count = ci;
 		this.coinMesh.instanceMatrix.needsUpdate = true;
+		if (this.coinMesh.instanceColor) this.coinMesh.instanceColor.needsUpdate = true;
+		this.gemMesh.count = gi2;
+		this.gemMesh.instanceMatrix.needsUpdate = true;
 
 		let bi = 0;
 		for (const b of game.bullets) {

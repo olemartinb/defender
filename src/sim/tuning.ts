@@ -28,6 +28,8 @@ export const TRAIN = {
 	locoHp: 3000,
 	wagonHp: 900,
 	padOffset: 1.8, // two pads per wagon, this far either side of its middle
+	noseOffset: 2.6, // one pad on the engine's front deck
+	ploughDps: 70, // damage a second to anything shoved along by the plough
 	leftBehind: 40, // a hero this far from the train gets a warning
 	despawn: 95, // enemies this far from the train give up
 };
@@ -37,6 +39,9 @@ export const COIN_LIFE = 15;
 export const COIN_PULL = 3.5;
 export const COIN_GRAB = 0.9;
 export const COIN_PULL_SPEED = 16;
+// coin looks by value: copper 1, silver 2-4, gold 5-9, gem 10+
+export const COIN_TIERS = [1, 2, 5, 10];
+export const coinTier = (v: number) => (v >= 10 ? 3 : v >= 5 ? 2 : v >= 2 ? 1 : 0);
 
 export const REPAIR_COST = 20;
 export const REPAIR_FRACTION = 0.35;

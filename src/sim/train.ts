@@ -41,6 +41,8 @@ export function buildPads(cars: Car[]): Pad[] {
 		if (c.kind !== "wagon") continue;
 		pads.push({ car: c.id, off: c.off + TRAIN.padOffset }, { car: c.id, off: c.off - TRAIN.padOffset });
 	}
+	// the nose: a pad on the engine's front deck, so the front can be defended too
+	pads.push({ car: 0, off: cars[0].off + TRAIN.noseOffset });
 	return pads;
 }
 
