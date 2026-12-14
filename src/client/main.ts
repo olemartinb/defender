@@ -11,6 +11,7 @@ import { Sfx } from "./audio";
 import { cards, contextButtons, earlyOffer, gunOffer, statLine, type PadStatus } from "./context";
 import { Input } from "./input";
 import { GuestLink, SNAP_MS, encodeSnap, netEvents } from "./net";
+import { blockZoom } from "./nozoom";
 import { PartyHost, type Pad } from "./party";
 import { HERO_COLORS, Renderer } from "./render";
 
@@ -22,6 +23,7 @@ const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 
 const renderer = new Renderer($("view"));
 const input = new Input($("view"), $("stickL"), $("stickR"));
+if (input.touch) blockZoom();
 const sfx = new Sfx();
 const hudCache = new Map<string, string>();
 let game = new Game(1);

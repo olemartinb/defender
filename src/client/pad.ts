@@ -3,6 +3,9 @@
 import type { Command } from "../sim/game";
 import { roomUrl, type HostMsg, type PadMsg, type PadStatus } from "./context";
 import { HERO_COLORS } from "./colors";
+import { blockZoom } from "./nozoom";
+
+blockZoom();
 
 const $ = (id: string) => document.getElementById(id)!;
 const params = new URLSearchParams(location.search);
