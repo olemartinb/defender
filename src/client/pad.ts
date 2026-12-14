@@ -1,8 +1,11 @@
-// A phone as a controller: two thumb zones and the buttons the host says you can use.
-// It sends sticks and presses to the room; the big screen runs the match.
+// A phone as a controller. In the lobby and the word games it shows the card the room
+// sends (cardview.ts); in Defender it is a gamepad: two thumb zones and the buttons the
+// room says you can use. The room runs the game; the big screen shows it.
 import type { Command } from "../sim/game";
 import { roomUrl, type HostMsg, type PadMsg, type PadStatus } from "./context";
 import { HERO_COLORS } from "./colors";
+import { CARD_CSS, CardView } from "./cardview";
+import type { Card } from "../net/party";
 import { blockZoom } from "./nozoom";
 
 blockZoom();
@@ -29,6 +32,17 @@ if (!pid) pid = store("defender.pid", Math.random().toString(36).slice(2, 10));
 ($("name") as HTMLInputElement).value = store("defender.name");
 if (($("code") as HTMLInputElement).value) ($("name") as HTMLInputElement).focus();
 
+const css = document.createElement("style");
+css.textContent = CARD_CSS;
+document.head.append(css);
+const cardView = new CardView($("party"), (m) => send(m as unknown as PadMsg));
+let mode: "card" | "pad" = "card";
+function setMode(m: "card" | "pad") {
+	mode = m;
+	$("party").hidden = m !== "card";
+	$("pad").hidden = m !== "pad";
+}
+
 let ws: WebSocket | null = null;
 let code = "";
 let name = "";
@@ -43,7 +57,7 @@ $("joinForm").addEventListener("submit", (e) => {
 	store("defender.name", name);
 	history.replaceState(null, "", `?r=${code}`);
 	$("join").hidden = true;
-	$("pad").hidden = false;
+	setMode("card");
 	document.documentElement.requestFullscreen?.().catch(() => {});
 	(navigator as Navigator & { wakeLock?: { request(t: string): Promise<unknown> } }).wakeLock?.request("screen").catch(() => {});
 	connect();
@@ -53,19 +67,23 @@ function connect() {
 	cover("Connecting…");
 	const s = new WebSocket(roomUrl(code, "pad", pid, name));
 	ws = s;
-	s.onopen = () => cover("Connected", "Waiting for the big screen…");
+	s.onopen = () => cover("Connected", "Waiting for the room…");
 	s.onclose = () => {
 		if (full) return;
 		cover("Reconnecting…", "Check that the big screen is still open");
 		setTimeout(connect, 1200);
 	};
 	s.onmessage = (e) => {
-		let m: HostMsg | { t: "nohost" };
+		let m: HostMsg | Card;
 		try { m = JSON.parse(String(e.data)); } catch { return; }
-		if (m.t === "s") show(m);
+		if (m.t === "card") {
+			if (mode !== "card") { setMode("card"); navigator.vibrate?.(30); }
+			if (!$("cover").hidden) cover("");
+			cardView.show(m);
+		} else if (m.t === "s") { if (mode !== "pad") setMode("pad"); show(m); }
 		else if (m.t === "buzz") { navigator.vibrate?.(m.ms); if (m.text) say(m.text, true); }
-		else if (m.t === "full") { full = true; cover("The train is full", "Six players already. Try again next round."); s.close(); }
-		else if (m.t === "nohost") cover("No game with that code", "Open defender.olemart.in on the big screen and press Host a game");
+		else if (m.t === "full") { full = true; cover("The game is full", "Try again in the next game."); s.close(); }
+		else if (m.t === "nohost") { full = true; cover("No game with that code", "Check the code on the big screen, then reload this page"); }
 	};
 }
 
@@ -164,7 +182,7 @@ function pushSticks(now = false) {
 	lastAt = t;
 	send(msg);
 }
-setInterval(() => pushSticks(true), 500);
+setInterval(() => { if (mode === "pad") pushSticks(true); }, 500);
 
 // ---------- buttons ----------
 

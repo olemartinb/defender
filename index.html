@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Defender</title>
-<meta name="claude:search" content="A co-op horde defense game played in the browser. An armoured train rolls across a desert while swarms of bug-like creatures attack it. Players ride the train, jump off to shoot the swarm and grab coins, build towers on the wagons, vote for routes at junctions, and must adapt because the swarm hardens against the damage used most. Party mode turns phones into controllers for a shared TV or laptop screen.">
+<title>Game Night</title>
+<meta name="claude:search" content="Game Night: party games in the browser for one shared screen, where everyone plays with their own phone after scanning a QR code. Games: Defender (co-op train defense against an adapting swarm), Impostor (a secret word game where one player doesn't know the word) and Most likely to (vote on who in the group fits a question). English and Norwegian.">
 <meta name="theme-color" content="#1c120d">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -61,10 +61,23 @@ body.party #vote{top:auto;bottom:20px;left:auto;right:16px;transform:none}
 #qr svg{width:100%;height:100%;display:block}
 #roomCode{font-size:clamp(44px,8vw,80px);font-weight:700;letter-spacing:.18em;color:#ffe3bd;line-height:1}
 #joinUrl{color:var(--team);font-weight:700}
-#players,#gwPlayers{list-style:none;padding:0;margin:14px 0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-#players{justify-content:flex-start}
-#players li,#gwPlayers li{border:2px solid var(--c);color:var(--c);border-radius:999px;padding:4px 14px;font-weight:700}
-body.guest #pauseBtn{display:none}
+#players{list-style:none;padding:0;margin:0 0 6px;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;min-height:36px}
+#players li{border:2px solid var(--c);color:var(--c);border-radius:999px;padding:4px 14px;font-weight:700}
+body.online #pauseBtn{display:none}
+body.mode-lobby .hud:not(#toast):not(#banner),body.mode-stage .hud:not(#toast):not(#banner){display:none!important}
+body.mode-lobby #top,body.mode-stage #top{display:none!important}
+.go.alt{margin-left:12px;background:#36c9ff;box-shadow:0 6px 0 #1b7fa6,0 0 30px #36c9ff66}
+#gamePick{display:grid;gap:8px;margin:12px 0 4px}
+#gamePick button{background:rgba(255,255,255,.05);border:1px solid var(--edge);border-radius:14px;padding:10px 14px;text-align:left;color:var(--ink)}
+#gamePick button b{display:block;font-size:20px}
+#gamePick button small{color:var(--dim);font-size:13px}
+#gamePick button.on{border:2px solid var(--accent);background:rgba(255,106,43,.16);box-shadow:0 0 18px #ff6a2b44}
+.lobbyBtns{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lobbyBtns .go{margin:10px 8px 0 0}
+.lobbyBtns .ghost{margin:10px 0 0}
+#myCard{display:none}
+body.has-card #myCard{display:flex;position:fixed;z-index:6;right:16px;top:16px;bottom:16px;width:min(360px,40vw);overflow:auto;padding:18px;border-radius:18px;border:1px solid var(--edge);background:rgba(28,18,13,.94);justify-content:center;--me:#36c9ff}
+body.has-card #stage{right:min(392px,calc(40vw + 32px))}
 #joinForm{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:8px}
 #joinForm input{font:inherit;font-size:22px;text-align:center;width:240px;padding:10px 12px;border-radius:12px;border:1px solid var(--edge);background:#0006;color:#fff}
 #joinCode{text-transform:uppercase;letter-spacing:.35em;font-weight:800}
@@ -159,32 +172,39 @@ body.touch #toast{bottom:auto;top:40%}
 
 <div class="overlay" id="start">
   <div class="box">
-    <h1>DEFENDER</h1>
-    <p>Your armoured train is crossing the desert to Haven, and the Swarm wants it. Keep the engine alive through 10 waves.</p>
+    <h1>GAME NIGHT</h1>
+    <p>Party games on one big screen. Everyone joins by scanning a code and plays with their own phone. Nothing to install.</p>
     <div class="rules">
-      <div><b>Jump off and fight</b>Kills drop coins in the sand. Grab them, then run to catch the train before it leaves you behind.</div>
-      <div><b>Build on the wagons</b>Stand on a pad to build. Stand next to a tower to man it: it fires faster. Mix frost with fire for steam.</div>
-      <div><b>Adapt</b>The Swarm hardens against whatever hurt it most. Vote for routes at junctions, and fire two strikes together.</div>
+      <div><b>Impostor</b>Everyone gets the secret word, except one of you. Give clues, then find the impostor. 3–10 players.</div>
+      <div><b>Most likely to</b>"Who's most likely to survive a zombie apocalypse?" Vote, then see what the room thinks. 3–12 players.</div>
+      <div><b>Defender</b>Co-op action: guard an armoured train through 10 waves of an adapting swarm. 1–6 players.</div>
     </div>
-    <button class="go" id="playBtn">Play solo</button><button class="go" id="partyBtn" style="margin-left:12px;background:#36c9ff;box-shadow:0 6px 0 #1b7fa6,0 0 30px #36c9ff66">Host a game</button><button class="go" id="joinBtn" style="margin-left:12px;background:#7fffb0;box-shadow:0 6px 0 #2f9a5c,0 0 30px #7fffb066">Join with code</button>
-    <div class="keys" id="keysHelp"><kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>F</kbd> upgrade gun · <kbd>1</kbd>–<kbd>4</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Shift</kbd> dash · <kbd>7</kbd><kbd>8</kbd><kbd>9</kbd> pick upgrade · <kbd>T</kbd> speed (on the engine) · <kbd>N</kbd> call next wave · <kbd>Z</kbd><kbd>C</kbd> vote route · <kbd>Enter</kbd> ready · <kbd>P</kbd> pause</div>
-    <p class="small">Prototype · Host a game on a TV or PC: friends join with a phone as a controller, or on their own PC with the code</p>
+    <button class="go" id="partyBtn">Host a game night</button><button class="go alt" id="joinBtn">Join with code</button>
+    <div><button class="ghost" id="playBtn" style="margin:16px 0 0">Play Defender solo</button></div>
+    <div class="keys" id="keysHelp">Defender solo: <kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>Q</kbd> grenade · <kbd>E</kbd> strike · <kbd>F</kbd> upgrade gun · <kbd>1</kbd>–<kbd>4</kbd> build · <kbd>U</kbd> upgrade · <kbd>X</kbd> sell · <kbd>R</kbd> repair · <kbd>Shift</kbd> dash · <kbd>7</kbd><kbd>8</kbd><kbd>9</kbd> pick upgrade · <kbd>T</kbd> speed · <kbd>N</kbd> next wave · <kbd>Z</kbd><kbd>C</kbd> vote · <kbd>Enter</kbd> ready · <kbd>P</kbd> pause</div>
+    <p class="small">Prototype · English and Norwegian · open this on a TV, laptop or tablet</p>
   </div>
 </div>
 
 <div class="overlay" id="lobby" hidden>
   <div class="box lobby">
-    <div id="qr"></div>
     <div>
-      <p style="margin:0">Phones: scan, or go to <span id="joinUrl"></span>. On a PC: open this site, press <b>Join with code</b> and type</p>
+      <div id="qr"></div>
+      <p class="small" style="margin-top:8px">Scan to join, or go to <b id="joinUrl"></b></p>
       <div id="roomCode">····</div>
+      <p class="small" style="margin-top:0">On a PC: open this site, press Join with code</p>
+    </div>
+    <div>
       <ul id="players"></ul>
-      <p id="lobbyWait">Waiting for phones…</p>
-      <button class="go" id="lobbyStart" disabled>Start</button><button class="ghost" id="lobbyBack">Back</button>
-      <p class="small">Up to 6 players. Late joiners hop on mid-game. The host can also play with keyboard and mouse. Keep this tab open and in front: the match runs here.</p>
+      <p id="lobbyWait">Waiting for players…</p>
+      <div id="gamePick"></div>
+      <div class="lobbyBtns"><button class="go" id="lobbyStart" disabled>Start</button><button class="ghost" id="langBtn">Language: English</button><button class="ghost" id="playHere">Play on this screen too</button><button class="ghost" id="lobbyBack">Leave</button></div>
     </div>
   </div>
 </div>
+
+<div id="stage" hidden></div>
+<div id="myCard"></div>
 
 <div class="overlay" id="pause" hidden>
   <div class="box"><h2>Paused</h2><button class="go" id="resumeBtn">Resume</button></div>
@@ -204,21 +224,12 @@ body.touch #toast{bottom:auto;top:40%}
   </div>
 </div>
 
-<div class="overlay" id="guestWait" hidden>
-  <div class="box">
-    <h2 id="gwTitle">Joining…</h2>
-    <p id="gwSub"></p>
-    <ul id="gwPlayers"></ul>
-    <button class="go" id="gwStart" hidden>Start</button><button class="ghost" id="gwLeave">Leave</button>
-  </div>
-</div>
-
 <div class="overlay" id="end" hidden>
   <div class="box">
     <h2 id="endTitle">The train is lost</h2>
     <p id="endSub"></p>
     <div class="stats" id="endStats"></div>
-    <button class="go" id="againBtn">Play again</button>
+    <button class="go" id="againBtn">Play again</button><button class="ghost" id="endLobbyBtn">Main menu</button>
   </div>
 </div>
 

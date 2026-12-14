@@ -68,9 +68,10 @@ export function statLine(game: Game, h: Hero) {
 	return `DMG ${Math.round(s.dmg)} ${shots}· ${s.rate.toFixed(1)}/s · Crit ${Math.round(s.crit * 100)}% · Speed ${s.speed.toFixed(1)}${s.pierce ? ` · Pierce ${s.pierce}` : ""}`;
 }
 
-// ---------- the phone link ----------
-// Phones talk to the host screen through a relay room on the server.
-// pad -> host: PadMsg; host -> pad: HostMsg.
+// ---------- the room link ----------
+// The match runs in a room on the server. Phones send sticks and presses and get a
+// status back; screens (TVs, PCs) get snapshots and, once they play, send keys and mouse.
+// player -> room: PadMsg; room -> phone: HostMsg; room -> screen: Snap (net/snap.ts).
 
 export type PadMsg =
 	| { t: "i"; mx: number; my: number; dx: number; dy: number; aim: boolean } // sticks; dy is up
@@ -79,6 +80,8 @@ export type PadMsg =
 	| { t: "c"; c: Command }
 	| { t: "d" } // dash
 	| { t: "start" }
+	| { t: "join" } // a screen wants a hero
+	| { t: "again" } // back to the lobby after a match
 	// a PC player's keyboard and mouse for one step: s counts up, aim is a point in the world
 	| { t: "p"; s: number; mx: number; my: number; ax: number; ay: number; f: number; a: number; u: number; d: number; c?: Command[] };
 
@@ -110,9 +113,10 @@ export interface PadStatus {
 	end: string;
 }
 
-export type HostMsg = PadStatus | { t: "buzz"; ms: number; text?: string } | { t: "full" };
+export type HostMsg = PadStatus | { t: "buzz"; ms: number; text?: string } | { t: "full" } | { t: "nohost" } | { t: "taken" };
 
-export function roomUrl(code: string, role: "host" | "pad", id = "", name = "", view = false) {
+// create: "new" makes a room (refused if the code is taken), "re" rejoins or remakes it
+export function roomUrl(code: string, role: "pad" | "view", id: string, name: string, create: "" | "new" | "re" = "") {
 	const proto = location.protocol === "https:" ? "wss" : "ws";
-	return `${proto}://${location.host}/room/${code}?role=${role}&id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}${view ? "&view=1" : ""}`;
+	return `${proto}://${location.host}/room/${code}?role=${role}&id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}${create ? `&create=${create}` : ""}`;
 }
